@@ -1,10 +1,9 @@
 import tempfile
-import warnings
 from importlib.metadata import EntryPoint
 
 import pytest
 from pytest import raises
-from unittest import TestCase, mock
+from unittest import TestCase
 
 from flamapy.core import discover
 from flamapy.core.exceptions import OperationNotFound
@@ -101,41 +100,6 @@ class TestDiscoverWithPlugin:
             _entry_point("ghost", "does_not_exist.plugin"),
             _entry_point("plugin1", "one_plugin.plugin1"),
         ])
-        assert search.plugins.get_stats().get("amount_plugins") == 1
-
-
-class TestNamespaceScanFallback:
-    # The pre-entry-point discovery path: still functional, but deprecated (removed in 3.1).
-
-    @mock.patch.object(discover, "metadata_entry_points")
-    @mock.patch.object(discover, "filter_modules_from_plugin_paths")
-    def test_scan_only_plugin_is_found_with_deprecation_warning(self, scan_mock, ep_mock):
-        ep_mock.return_value = []
-        scan_mock.return_value = [one_plugin]
-        with pytest.warns(DeprecationWarning, match="plugin1"):
-            search = DiscoverMetamodels()
-        assert search.plugins.get_stats().get("amount_plugins") == 1
-
-    @mock.patch.object(discover, "metadata_entry_points")
-    @mock.patch.object(discover, "filter_modules_from_plugin_paths")
-    def test_mixed_discovery_unions_and_warns_only_for_scan_only(self, scan_mock, ep_mock):
-        ep_mock.return_value = [_entry_point("plugin1", "two_plugins.plugin1")]
-        scan_mock.return_value = [two_plugins]
-        with pytest.warns(DeprecationWarning) as records:
-            search = DiscoverMetamodels()
-        assert search.plugins.get_stats().get("amount_plugins") == 2
-        messages = [str(record.message) for record in records]
-        assert any("plugin2" in message for message in messages)
-        assert not any("plugin1'" in message for message in messages)
-
-    @mock.patch.object(discover, "metadata_entry_points")
-    @mock.patch.object(discover, "filter_modules_from_plugin_paths")
-    def test_entry_point_only_discovery_does_not_warn(self, scan_mock, ep_mock):
-        ep_mock.return_value = [_entry_point("plugin1", "one_plugin.plugin1")]
-        scan_mock.return_value = [one_plugin]
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", DeprecationWarning)
-            search = DiscoverMetamodels()
         assert search.plugins.get_stats().get("amount_plugins") == 1
 
 

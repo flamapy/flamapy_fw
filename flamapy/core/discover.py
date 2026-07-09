@@ -1,13 +1,11 @@
 import inspect
 import logging
-import warnings
 from importlib import import_module
 from importlib.metadata import EntryPoint, entry_points as metadata_entry_points
 from pkgutil import iter_modules
 from types import ModuleType
 from typing import Any, Iterable, Optional, Protocol, Type, runtime_checkable, cast
 
-from flamapy.core.config import PLUGIN_PATHS
 from flamapy.core.exceptions import OperationNotFound
 from flamapy.core.exceptions import TransformationNotFound
 from flamapy.core.exceptions import ConfigurationNotFound
@@ -26,9 +24,8 @@ from flamapy.metamodels.configuration_metamodel.models.configuration import Conf
 LOGGER = logging.getLogger("discover")
 
 # Plugins declare themselves via an entry point in this group whose value is the metamodel
-# package (e.g. ``pysat = "flamapy.metamodels.pysat_metamodel"``). The namespace scan over
-# PLUGIN_PATHS is kept as a fallback for plugins that predate entry points; it will be removed
-# in flamapy 3.0 (breaking removals belong in the major).
+# package (e.g. ``pysat = "flamapy.metamodels.pysat_metamodel"``). Entry points are the only
+# discovery mechanism since 3.0 (the 2.x namespace-scan fallback is gone).
 ENTRY_POINT_GROUP = "flamapy.plugins"
 
 
@@ -38,24 +35,12 @@ class OperationWithConfiguration(Protocol):
         pass
 
 
-def filter_modules_from_plugin_paths() -> list[ModuleType]:
-    results: list[ModuleType] = []
-    for path in PLUGIN_PATHS:
-        try:
-            module: ModuleType = import_module(path)
-            results.append(module)
-        except ModuleNotFoundError:
-            LOGGER.exception("ModuleNotFoundError %s", path)
-    return results
-
-
 class DiscoverMetamodels:
-    """Discovers installed plugins, preferring ``flamapy.plugins`` entry points.
+    """Discovers installed plugins through ``flamapy.plugins`` entry points.
 
-    Plugins without an entry point are still found through the legacy namespace scan over
-    ``PLUGIN_PATHS`` (with a DeprecationWarning — the scan is removed in flamapy 3.0). Passing
-    ``entry_points`` explicitly takes full control of discovery (no scan), which is how tests
-    inject synthetic plugins.
+    Since 3.0 an entry point is the only way a plugin registers (the 2.x namespace scan
+    over ``flamapy.metamodels`` is gone). Passing ``entry_points`` explicitly takes full
+    control of discovery, which is how tests inject synthetic plugins.
     """
 
     _instance: Optional["DiscoverMetamodels"] = None
@@ -128,27 +113,6 @@ class DiscoverMetamodels:
                 continue
             covered_modules.add(module.__name__)
             plugins.append(self._build_plugin(module, entry_point_name=entry_point.name))
-
-        if self._injected_entry_points is not None:
-            return plugins
-
-        scan_only: list[str] = []
-        for pkg in filter_modules_from_plugin_paths():
-            for _, plugin_name, ispkg in iter_modules(pkg.__path__, pkg.__name__ + "."):
-                if not ispkg or plugin_name in covered_modules:
-                    continue
-                module = import_module(plugin_name)
-                covered_modules.add(plugin_name)
-                plugins.append(self._build_plugin(module))
-                scan_only.append(plugin_name)
-
-        if scan_only:
-            warnings.warn(
-                f"Plugins discovered via the namespace scan without a '{ENTRY_POINT_GROUP}' "
-                f"entry point: {', '.join(sorted(scan_only))}. Declare the entry point in the "
-                "plugin's packaging metadata; the namespace-scan fallback will be removed in "
-                "flamapy 3.0.",
-                DeprecationWarning, stacklevel=2)
         return plugins
 
     def reload(self) -> None:
@@ -338,7 +302,7 @@ class DiscoverMetamodels:
     ) -> tuple[Plugin, VariabilityModel]:
         """Route ``model`` to a plugin implementing ``operation_name`` (planner BFS).
 
-        Replaces the 3.x-era recursive extension-graph search: the shortest
+        Replaces the 2.x-era recursive extension-graph search: the shortest
         model-to-model chain wins, deterministic name tie-break.
         """
         edges = [(m2m.get_source_extension(), m2m.get_destination_extension())
