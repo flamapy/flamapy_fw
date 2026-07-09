@@ -14,6 +14,7 @@ from flamapy.core.exceptions import ConfigurationNotFound
 from flamapy.core.models import VariabilityModel
 from flamapy.core.operations import Operation
 from flamapy.core.operations.descriptor import OperationDescriptor, collect_descriptors
+from flamapy.core.planner import shortest_chains
 from flamapy.core.plugins import Operations, Plugin, Plugins
 from flamapy.core.transformations import Transformation
 from flamapy.core.transformations.text_to_model import TextToModel
@@ -265,12 +266,7 @@ class DiscoverMetamodels:
             plugin = self.plugins.get_plugin_by_extension(vm_orig.get_extension())
 
             if operation_name not in self.get_name_operations_by_plugin(plugin.name):
-                transformation_way = self.__search_transformation_way(plugin, operation_name)
-
-                for _, dst in transformation_way:
-                    _plugin = self.plugins.get_plugin_by_extension(dst)
-                    vm_temp = _plugin.use_transformation_m2m(vm_temp, dst)
-                    plugin = _plugin
+                plugin, vm_temp = self._route_to_operation(plugin, vm_temp, operation_name)
 
         operation = plugin.get_operation(operation_name)
         if isinstance(operation, OperationWithConfiguration):
@@ -306,12 +302,7 @@ class DiscoverMetamodels:
             plugin = self.plugins.get_plugin_by_extension(vm_temp.get_extension())
 
             if operation_name not in self.get_name_operations_by_plugin(plugin.name):
-                transformation_way = self.__search_transformation_way(plugin, operation_name)
-
-                for _, dst in transformation_way:
-                    _plugin = self.plugins.get_plugin_by_extension(dst)
-                    vm_temp = _plugin.use_transformation_m2m(vm_temp, dst)
-                    plugin = _plugin
+                plugin, vm_temp = self._route_to_operation(plugin, vm_temp, operation_name)
 
         operation = plugin.get_operation(operation_name)
         if isinstance(operation, OperationWithConfiguration):
@@ -340,45 +331,32 @@ class DiscoverMetamodels:
 
         return t2m(file).transform()
 
-    def __search_transformation_way(
-        self, plugin: Plugin, operation_name: str
-    ) -> list[tuple[str, str]]:
+    def _route_to_operation(
+        self, plugin: Plugin, model: VariabilityModel, operation_name: str
+    ) -> tuple[Plugin, VariabilityModel]:
+        """Route ``model`` to a plugin implementing ``operation_name`` (planner BFS).
+
+        Replaces the 3.x-era recursive extension-graph search: the shortest
+        model-to-model chain wins, deterministic name tie-break.
         """
-        Search way to reach plugin with operation_name using m2m transformations
-        """
-        way: list[tuple[str, str]] = []
-
-        plugins_with_operation = self.get_plugins_with_operation(operation_name)
-        m2m_transformations = self.get_transformations_m2m()
-
-        input_extension = plugin.get_extension()
-
-        def __search_recursive_way(
-            input_extension: str, output_extension: str, tmp_way: list[tuple[str, str]]
-        ) -> list[tuple[str, str]]:
-            for m2m in m2m_transformations:
-                in_m2m = m2m.get_source_extension()
-                out_m2m = m2m.get_destination_extension()
-
-                if out_m2m == output_extension:
-                    _next = (in_m2m, out_m2m)
-
-                    if _next in tmp_way:
-                        continue
-
-                    tmp_way.insert(0, _next)
-
-                    if input_extension == in_m2m:
-                        return tmp_way
-
-                    return __search_recursive_way(input_extension, in_m2m, tmp_way)
-
-            return tmp_way
-
-        for _plugin in plugins_with_operation:
-            output_extension = _plugin.get_extension()
-            way = __search_recursive_way(input_extension, output_extension, [])
-            if way and output_extension == way[-1][1]:
-                return way
-
-        raise NotImplementedError("Way to execute operation not found")
+        edges = [(m2m.get_source_extension(), m2m.get_destination_extension())
+                 for m2m in self.get_transformations_m2m()]
+        chains = shortest_chains(plugin.get_extension(), edges)
+        best: Optional[tuple[tuple[int, str], Plugin, tuple[tuple[str, str], ...]]] = None
+        for candidate in self.get_plugins_with_operation(operation_name):
+            try:
+                extension = candidate.get_extension()
+            except AttributeError:
+                continue  # operation-only plugin without a model of its own
+            if extension not in chains:
+                continue
+            key = (len(chains[extension]), candidate.name)
+            if best is None or key < best[0]:
+                best = (key, candidate, chains[extension])
+        if best is None:
+            raise NotImplementedError("Way to execute operation not found")
+        _, target_plugin, chain = best
+        for _, destination in chain:
+            model = self.plugins.get_plugin_by_extension(
+                destination).use_transformation_m2m(model, destination)
+        return target_plugin, model

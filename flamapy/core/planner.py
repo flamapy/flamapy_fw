@@ -66,7 +66,7 @@ class Plan:
         }
 
 
-def _shortest_chains(
+def shortest_chains(
     source_extension: str, m2m_edges: Iterable[tuple[str, str]]
 ) -> dict[str, tuple[tuple[str, str], ...]]:
     """BFS over the m2m extension graph: extension -> shortest chain from the source."""
@@ -190,7 +190,7 @@ def plan(  # noqa: PLR0913 — keyword-only planning inputs are the documented A
     Raises :class:`NoCompatibleBackendError` when no installed plugin both implements the
     operation and supports the model's language level / scale.
     """
-    chains = _shortest_chains(source_extension, m2m_edges)
+    chains = shortest_chains(source_extension, m2m_edges)
     default_backend = _descriptor_default_backend(plugins, operation_name)
     by_extension = {_plugin_extension(plugin, source_extension): plugin for plugin in plugins}
     built = frozenset(available_models)
