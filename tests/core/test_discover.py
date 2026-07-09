@@ -26,8 +26,11 @@ class TestDiscover:
     def test_discover(self):
         search = DiscoverMetamodels()
         # fw ships the configuration metamodel; other flamapy distributions installed in
-        # the same environment legitimately contribute more plugins.
-        assert "configuration_metamodel" in search.plugins.get_plugin_names()
+        # the same environment legitimately contribute more plugins. Since 3.0 the
+        # entry-point name is canonical; the module-derived name stays a lookup alias.
+        assert "configuration" in search.plugins.get_plugin_names()
+        alias = search.plugins.get_plugin_by_name("configuration_metamodel")
+        assert alias.name == "configuration"
 
     def test_instance_is_memoized(self):
         DiscoverMetamodels._instance = None

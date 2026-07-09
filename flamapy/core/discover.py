@@ -88,8 +88,10 @@ class DiscoverMetamodels:
 
         return classes
 
-    def _build_plugin(self, module: ModuleType) -> Plugin:
-        plugin = Plugin(module=module)
+    def _build_plugin(
+        self, module: ModuleType, entry_point_name: Optional[str] = None
+    ) -> Plugin:
+        plugin = Plugin(module=module, entry_point_name=entry_point_name)
         for _, _class in self.search_classes(module):
             if not _class.__module__.startswith(module.__package__):
                 continue  # Exclude modules not in current package
@@ -125,7 +127,7 @@ class DiscoverMetamodels:
             if module.__name__ in covered_modules:
                 continue
             covered_modules.add(module.__name__)
-            plugins.append(self._build_plugin(module))
+            plugins.append(self._build_plugin(module, entry_point_name=entry_point.name))
 
         if self._injected_entry_points is not None:
             return plugins

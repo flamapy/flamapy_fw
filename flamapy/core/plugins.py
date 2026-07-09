@@ -42,8 +42,11 @@ class Operations(UserList[Type[Operation]]):
 
 
 class Plugin:
-    def __init__(self, module: ModuleType) -> None:
+    def __init__(self, module: ModuleType, entry_point_name: "str | None" = None) -> None:
         self.module: ModuleType = module
+        # Since 3.0 the entry-point name is the canonical plugin name ('pysat', 'bdd',
+        # ...); the module-derived name ('pysat_metamodel', ...) remains a lookup alias.
+        self.entry_point_name = entry_point_name
         self.variability_model: VariabilityModel = None  # type: ignore
         self.operations: Operations = Operations()
         self.transformations: Transformations = Transformations()
@@ -153,6 +156,12 @@ class Plugin:
 
     @property
     def name(self) -> str:
+        """The canonical plugin name: the entry-point name when registered through one."""
+        return self.entry_point_name or self.module_name
+
+    @property
+    def module_name(self) -> str:
+        """The legacy module-derived name (kept as a lookup alias through 3.x)."""
         return self.module.__name__.split(".")[-1]
 
     @property
@@ -186,7 +195,8 @@ class Plugins(UserList[Plugin]):
 
     def get_plugin_by_name(self, name: str) -> Plugin:
         def plugin_filter(plugin: Plugin) -> bool:
-            return plugin.name == name
+            # The module-derived name is accepted as an alias through 3.x.
+            return name in (plugin.name, plugin.module_name)
 
         return self.__get_plugin_by_filter(plugin_filter)
 
