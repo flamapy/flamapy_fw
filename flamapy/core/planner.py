@@ -1,14 +1,14 @@
 """The query planner: pick the best backend for an operation on a given model.
 
-Opt-in in 2.9 (the facade engages it only under ``backend='auto'`` /
-``FLAMAPY_BACKEND=auto``); in 3.0 it becomes the default router. Candidates are filtered by
+Since 3.0 it is the default router (in 2.9 it was opt-in, engaged only under
+``backend='auto'`` / ``FLAMAPY_BACKEND=auto``). Candidates are filtered by
 the plugins' capability manifests (availability, language level, scale, exactness) and
 ranked by their estimated cost: the cost of building the backend model (the plugin's
 ``transformation_cost`` for each step of the shortest model-to-model chain, waived for a model
 the caller already holds or has cached as an artifact) plus the operation's cost at the model's
 size. Plugins whose manifest declares no ``calibration`` are ranked after the calibrated ones.
 The operation's historical ``default_backend`` gets a bonus so that, on plain Boolean
-models, the planner reproduces today's routing where the estimates are close; 3.0 drops it.
+models, the planner reproduces the 2.x routing where the estimates are close.
 """
 from collections import deque
 from dataclasses import dataclass, field

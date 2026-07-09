@@ -1,9 +1,9 @@
 """The typed result envelope: an operation's value plus its provenance.
 
-In 2.9 this is opt-in machinery — the facade and CLI still return bare values by default
-(the CLI's ``-v`` flag prints the provenance, and consumers like the benchmark harness use
-:func:`flamapy.core.execution.run_and_wrap` directly). In 3.0 the envelope becomes the
-facade/CLI return type.
+Since 3.0 this is the facade return contract: every ``FLAMAFeatureModel`` operation returns
+the envelope (append ``.value``/``.unwrap()`` for the bare value); the CLI prints the value
+and shows the provenance under ``-v``. Services and harnesses build it directly with
+:func:`flamapy.core.execution.run_and_wrap`.
 """
 from dataclasses import dataclass, field
 from typing import Any, Generic, Optional, TypeVar
