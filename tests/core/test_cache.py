@@ -70,17 +70,24 @@ def _plugin():
 
 @pytest.fixture(name='cache_env')
 def _cache_env(tmp_path, monkeypatch):
-    monkeypatch.setenv('FLAMAPY_CACHE', '1')
+    monkeypatch.delenv('FLAMAPY_NO_CACHE', raising=False)  # on by default since 3.0
     monkeypatch.setenv('FLAMAPY_CACHE_DIR', str(tmp_path / 'cache'))
     return tmp_path / 'cache'
 
 
-def test_disabled_by_default_writes_nothing(plugin, tmp_path, monkeypatch):
-    monkeypatch.delenv('FLAMAPY_CACHE', raising=False)
+def test_opt_out_writes_nothing(plugin, tmp_path, monkeypatch):
+    monkeypatch.setenv('FLAMAPY_NO_CACHE', '1')
     monkeypatch.setenv('FLAMAPY_CACHE_DIR', str(tmp_path / 'cache'))
     result = plugin.use_transformation_m2m(SourceModel(), 'tgt')
     assert not result.loaded_from_cache
     assert not (tmp_path / 'cache').exists()
+
+
+def test_enabled_by_default(plugin, tmp_path, monkeypatch):
+    monkeypatch.delenv('FLAMAPY_NO_CACHE', raising=False)
+    monkeypatch.setenv('FLAMAPY_CACHE_DIR', str(tmp_path / 'cache'))
+    plugin.use_transformation_m2m(SourceModel(), 'tgt')
+    assert (tmp_path / 'cache').exists()
 
 
 def test_round_trip_hits_cache_on_second_call(plugin, cache_env):

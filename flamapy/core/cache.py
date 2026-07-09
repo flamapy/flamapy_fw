@@ -1,7 +1,7 @@
 """Compilation-artifact cache: compile once, reuse across operations and sessions.
 
-Opt-in in 2.9: nothing is written unless ``FLAMAPY_CACHE=1`` (3.0 flips this to an opt-out
-``FLAMAPY_NO_CACHE``). Cache directory precedence: ``FLAMAPY_CACHE_DIR`` >
+On by default since 3.0: set ``FLAMAPY_NO_CACHE=1`` to opt out (2.9 shipped it opt-in
+behind the now-retired ``FLAMAPY_CACHE=1``). Cache directory precedence: ``FLAMAPY_CACHE_DIR`` >
 ``$XDG_CACHE_HOME/flamapy`` > ``~/.flamapy/cache``. Artifacts are keyed by the model's
 canonical hash, the target extension, the transformation's options and format version, and
 the plugin version — and stored under ``<hash16>-<extension>-<digest>.<suffix>`` so
@@ -23,7 +23,7 @@ DEFAULT_MAX_MB = 500
 
 
 def enabled() -> bool:
-    return os.environ.get('FLAMAPY_CACHE') == '1'
+    return os.environ.get('FLAMAPY_NO_CACHE') != '1'
 
 
 def directory() -> Path:
