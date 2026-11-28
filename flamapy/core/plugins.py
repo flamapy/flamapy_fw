@@ -1,15 +1,20 @@
+import logging
+from collections import UserList
+from importlib.metadata import PackageNotFoundError, version as metadata_version
 from types import ModuleType
 from typing import Any, Callable, Type, cast
-from collections import UserList
 
+from flamapy.core import cache
 from flamapy.core.exceptions import (
     OperationNotFound,
     PluginNotFound,
     TransformationNotFound,
 )
+from flamapy.core.manifest import PluginManifest, synthesized_manifest
 from flamapy.core.models import VariabilityModel
 from flamapy.core.operations import Operation
 from flamapy.core.transformations import (
+    CacheableModelToModel,
     TextToModel,
     Transformation,
     ModelToText,
@@ -101,11 +106,47 @@ class Plugin:
                 and transformation.get_source_extension() == src.get_extension()
             )
 
-        transformation: Type[ModelToModel] = cast(
+        transformation_class: Type[ModelToModel] = cast(
             Type[ModelToModel], self.__get_transformation(filter_transformations)
         )
-        result = transformation(src)
-        return result.transform()
+        transformation = transformation_class(src)
+        if issubclass(transformation_class, CacheableModelToModel) and cache.enabled():
+            return self.__transform_with_cache(
+                cast(CacheableModelToModel, transformation), src, dst)
+        return transformation.transform()
+
+    def __transform_with_cache(
+        self, transformation: "CacheableModelToModel", src: VariabilityModel, dst: str
+    ) -> VariabilityModel:
+        model_hash = src.canonical_hash()
+        if model_hash is None:
+            return transformation.transform()
+        key = cache.artifact_key(
+            model_hash, dst, transformation.cache_options(),
+            transformation.artifact_format_version, self.__version())
+        path = cache.artifact_path(model_hash, dst, key, transformation.artifact_suffix)
+        artifact = cache.lookup(path)
+        if artifact is not None:
+            try:
+                model = transformation.load_artifact(str(artifact), src)
+                # Read by the facade into OperationResult.cache_hit.
+                model._flamapy_cache_hit = True  # type: ignore[attr-defined]  # pylint: disable=protected-access
+                return model
+            except Exception:  # pylint: disable=broad-except
+                logging.getLogger('flamapy.cache').exception(
+                    'Corrupt cache artifact %s; recomputing', artifact)
+        model = transformation.transform()
+        cache.store(path, lambda temporary: transformation.dump_artifact(model, temporary))
+        return model
+
+    def __version(self) -> str:
+        # Best effort: flamapy plugin distributions follow flamapy-<manifest name>
+        # (flamapy-bdd, flamapy-dnnf, ...). Unknown => '0'; the artifact_format_version
+        # still guards against incompatible artifact formats.
+        try:
+            return metadata_version(f'flamapy-{self.manifest.name}')
+        except PackageNotFoundError:
+            return '0'
 
     def get_extension(self) -> str:
         return self.variability_model.get_extension()
@@ -113,6 +154,16 @@ class Plugin:
     @property
     def name(self) -> str:
         return self.module.__name__.split(".")[-1]
+
+    @property
+    def manifest(self) -> PluginManifest:
+        """The plugin's declared MANIFEST, or a conservative synthesized default."""
+        declared = getattr(self.module, "MANIFEST", None)
+        if isinstance(declared, PluginManifest):
+            return declared
+        extension = (self.variability_model.get_extension()
+                     if self.variability_model is not None else None)
+        return synthesized_manifest(self.name, extension)
 
     def get_stats(self) -> dict[str, Any]:
         return {
@@ -140,11 +191,20 @@ class Plugins(UserList[Plugin]):
         return self.__get_plugin_by_filter(plugin_filter)
 
     def get_plugin_by_variability_model(self, variability_model: VariabilityModel) -> Plugin:
-        def plugin_filter(plugin: Plugin) -> bool:
+        # Prefer the plugin whose model class matches exactly: model classes may subclass
+        # another plugin's (e.g. DiagnosisModel extends PySATModel), and an isinstance-only
+        # match would then depend on plugin discovery order.
+        def exact_filter(plugin: Plugin) -> bool:
+            return type(variability_model) is plugin.variability_model
+
+        def subclass_filter(plugin: Plugin) -> bool:
             return isinstance(variability_model, plugin.variability_model)  # type: ignore
             # TODO: Check if this error can be ignored
 
-        return self.__get_plugin_by_filter(plugin_filter)
+        try:
+            return self.__get_plugin_by_filter(exact_filter)
+        except PluginNotFound:
+            return self.__get_plugin_by_filter(subclass_filter)
 
     def get_plugin_by_extension(self, extension: str) -> Plugin:
         def plugin_filter(plugin: Plugin) -> bool:

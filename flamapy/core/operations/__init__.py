@@ -22,6 +22,8 @@ from .attribute_optimization import (  # pylint: disable=cyclic-import
     OptimizationGoal,
 )
 from .descriptor import Input, OperationDescriptor, collect_descriptors
+from .result import OperationResult
+from .streaming import StreamingOperation
 
 __all__ = [
     "AtomicSets",
@@ -42,10 +44,12 @@ __all__ = [
     "Metrics",
     "Operation",
     "OperationDescriptor",
+    "OperationResult",
     "OptimizationGoal",
     "Sampling",
     "Satisfiable",
     "SatisfiableConfiguration",
+    "StreamingOperation",
     "Variability",
     "collect_descriptors",
 ]
