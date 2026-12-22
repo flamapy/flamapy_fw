@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Any, Mapping, Optional
 
 from flamapy.core.models import VariabilityModel
 
@@ -9,6 +9,12 @@ class Operation(ABC):
     # counting, fm's estimated configurations number) override this with False; the value
     # is reported in the OperationResult envelope (see flamapy.core.execution).
     exact: bool = True
+
+    @classmethod
+    def unsupported_input(cls, inputs: Mapping[str, Any]) -> Optional[str]:  # pylint: disable=unused-argument
+        """Why this implementation cannot take these inputs of the facade operation, or None
+        when it can. The query planner then chooses among the implementations that do."""
+        return None
 
     @abstractmethod
     def execute(self, model: VariabilityModel) -> "Operation":

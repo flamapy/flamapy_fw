@@ -15,7 +15,7 @@ An operation's ``default_backend`` plays no part: the estimates alone decide.
 """
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable, Optional
+from typing import Any, Callable, Iterable, Mapping, Optional
 
 from flamapy.core.exceptions import NoCompatibleBackendError
 from flamapy.core.manifest import OperationCapability, PluginManifest
@@ -84,12 +84,17 @@ def shortest_chains(
     return chains
 
 
-def _implements(plugin: Plugin, operation_name: str) -> bool:
+def _implementation(plugin: Plugin, operation_name: str) -> Any:
+    """The operation class of the plugin for a facade operation, or None."""
     for operation in plugin.operations:
         descriptor = getattr(operation, 'facade', None)
         if descriptor is not None and descriptor.name == operation_name:
-            return True
-    return False
+            return operation
+    return None
+
+
+def _implements(plugin: Plugin, operation_name: str) -> bool:
+    return _implementation(plugin, operation_name) is not None
 
 
 def _plugin_extension(plugin: Plugin, source_extension: str) -> str:
@@ -168,6 +173,7 @@ def plan(  # noqa: PLR0913 — keyword-only planning inputs are the documented A
     artifact_available: Callable[[str], bool] = lambda extension: False,
     available_models: Iterable[str] = (),
     policy: PlannerPolicy = DEFAULT_POLICY,
+    inputs: Optional[Mapping[str, Any]] = None,
 ) -> Plan:
     """Choose the plugin/backend to run ``operation_name`` on a model.
 
@@ -176,7 +182,8 @@ def plan(  # noqa: PLR0913 — keyword-only planning inputs are the documented A
     own extension (normally ``fm``). ``available_models`` are the extensions of the backend
     models the caller already holds (their transformation costs nothing more), and
     ``artifact_available`` tells which ones are cached on disk. Approximate implementations
-    (``exact=False`` in the manifest) are never chosen.
+    (``exact=False`` in the manifest) are never chosen. ``inputs``, the arguments of the call,
+    discard the implementations that cannot take them (:meth:`Operation.unsupported_input`).
 
     Raises :class:`NoCompatibleBackendError` when no installed plugin both implements the
     operation and supports the model's language level / scale.
@@ -195,6 +202,8 @@ def plan(  # noqa: PLR0913 — keyword-only planning inputs are the documented A
         capability = manifest.capability(operation_name)
         reason = _rejection(manifest, capability=capability, extension=extension, chains=chains,
                             model_level=model_level, n_features=n_features)
+        if reason is None and inputs is not None:
+            reason = _implementation(plugin, operation_name).unsupported_input(inputs)
         if reason is not None:
             rejected.append(f'{manifest.name}: {reason}')
             continue
