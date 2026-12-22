@@ -65,3 +65,25 @@ jobs:
       - name: Running tests
         run: |
           pytest
+
+  # The time limits run the operations in another process, and Windows starts it in another way
+  # than Linux and macOS (it cannot fork).
+  pytest-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install setuptools pytest
+          pip install .
+      - name: Running tests
+        run: |
+          python -m pytest
