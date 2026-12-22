@@ -9,7 +9,20 @@ implementations inherit the descriptor from their interface, so there is exactly
 per *logical* operation.
 """
 from dataclasses import dataclass
+from numbers import Integral, Real
+from os import PathLike
 from typing import Any, Callable, Iterable, Optional
+
+from flamapy.core.exceptions import InvalidInput
+from flamapy.core.models import VariabilityModel
+
+# What each declared input type accepts, and how to call it in an error message.
+_ACCEPTED: dict[Any, tuple[tuple[type, ...], str]] = {
+    str: ((str,), 'a string'),
+    int: ((Integral,), 'an integer'),
+    float: ((Real,), 'a number'),
+    bool: ((bool,), 'True or False'),
+}
 
 
 @dataclass(frozen=True)
@@ -22,6 +35,26 @@ class Input:
     required: bool = False
     setter: Optional[str] = None      # operation setter for the value, e.g. 'set_sample_size'
     kind: str = 'scalar'              # 'scalar' | 'configuration' | 'file' (CLI/REST marshalling)
+
+    def check(self, value: Any) -> None:
+        """Raise InvalidInput when ``value`` cannot be this input. A type that is not one of
+        str, int, float and bool (e.g. ``Any``) is left to the operation."""
+        if value is None:
+            if self.required:
+                raise InvalidInput(f"The input '{self.name}' is required, and it is None.")
+            return
+        if self.kind == 'scalar':
+            accepted, expected = _ACCEPTED.get(self.type, ((object,), ''))
+        elif self.kind == 'configuration':
+            accepted = (str, PathLike, dict, VariabilityModel)
+            expected = 'the path of a configuration file, a {feature: value} mapping or a ' \
+                       'Configuration'
+        else:
+            accepted, expected = (str, PathLike), 'the path of a file'
+        # bool is a subclass of int, but True is not a number of features.
+        is_bool = isinstance(value, bool) and self.type in (int, float) and self.kind == 'scalar'
+        if is_bool or not isinstance(value, accepted):
+            raise InvalidInput(f"The input '{self.name}' must be {expected}, not {value!r}.")
 
 
 @dataclass(frozen=True)

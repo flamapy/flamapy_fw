@@ -1,8 +1,9 @@
 from abc import abstractmethod
+from collections.abc import Mapping
 from enum import Enum
 from typing import Any
 
-from flamapy.core.exceptions import FlamaException
+from flamapy.core.exceptions import FlamaException, InvalidInput
 from flamapy.core.operations import Operation
 from flamapy.core.operations.descriptor import OperationDescriptor, Input
 
@@ -30,9 +31,13 @@ def _attribute_optimization_inputs(operation: Any, facade: Any, kwargs: dict[str
     objectives = kwargs['objectives']
     if isinstance(objectives, str):
         attributes = {objectives: OptimizationGoal.MINIMIZE}
+    elif not isinstance(objectives, Mapping):
+        raise InvalidInput(
+            "The input 'objectives' must be the name of an attribute or a mapping "
+            f"{{attribute: 'Minimize' or 'Maximize'}}, not {objectives!r}.")
     else:
         attributes = {name: OptimizationGoal.parse(goal)
-                      for name, goal in dict(objectives).items()}
+                      for name, goal in objectives.items()}
     operation.set_attributes(attributes)
 
 

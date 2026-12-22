@@ -12,6 +12,15 @@ class MalformedModelError(ParsingException):
     Unrelated to its satisfiability: a well-formed model may have no products."""
 
 
+class InputFileNotFound(FlamaException, FileNotFoundError):
+    """A model or configuration file is not there. Also a FileNotFoundError, for the code that
+    catches that one."""
+
+
+class InvalidInput(FlamaException):
+    """An input of an operation is missing, or it is not of the type the operation takes."""
+
+
 class PluginNotFound(FlamaException):
     pass
 

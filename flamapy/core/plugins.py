@@ -10,6 +10,7 @@ from typing import Any, Callable, Iterable, Optional, Type, cast
 from flamapy.core import cache
 from flamapy.core.exceptions import (
     FlamaException,
+    InputFileNotFound,
     OperationNotFound,
     ParsingException,
     PluginNotFound,
@@ -34,8 +35,8 @@ def read_file(path: str, readers: Iterable[Type[TextToModel]],
     several do (e.g. 'uvl.json' over 'json').
 
     Whatever a reader fails with on a malformed file (a JSON or XML error, a missing key)
-    is raised as a ParsingException that names the file. Errors of the file system, such as
-    FileNotFoundError, are left as they are.
+    is raised as a ParsingException that names the file, and a file that is not there as an
+    InputFileNotFound.
 
     ``options`` are keyword arguments for the reader (e.g. ``allow_malformed_model``); a reader
     that does not declare one of them is called without it.
@@ -54,8 +55,12 @@ def read_file(path: str, readers: Iterable[Type[TextToModel]],
         accepted = signature(reader.__init__).parameters
         return reader(path, **{name: value for name, value in options.items()
                                if name in accepted}).transform()
-    except (FlamaException, OSError):
+    except FlamaException:
         raise
+    except FileNotFoundError as exc:
+        raise InputFileNotFound(f"There is no file '{name}'") from exc
+    except OSError as exc:
+        raise ParsingException(f"'{name}' cannot be read ({exc.strerror or exc})") from exc
     except Exception as exc:
         raise ParsingException(
             f"'{name}' is not a valid {reader.get_source_extension()} file "
