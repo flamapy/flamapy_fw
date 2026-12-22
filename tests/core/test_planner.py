@@ -35,22 +35,7 @@ def _plan(plugins, operation='satisfiable', level=BOOLEAN, n_features=10, **kwar
                 n_features=n_features, plugins=Plugins(plugins), m2m_edges=EDGES, **kwargs)
 
 
-def test_default_backend_bonus_keeps_historical_routing():
-    result = _plan([_plugin('pysat', 'pysat', BOOLEAN), _plugin('bdd', 'bdd', BOOLEAN)])
-    assert result.plugin_name == 'pysat'
-    assert 'historical default backend' in result.rationale
-    assert result.alternatives == ('bdd',)
-
-
-def test_sat_alias_maps_to_pysat_extension():
-    # Descriptors say default_backend='sat'; the plugin's extension is 'pysat'.
-    result = _plan([_plugin('pysat', 'pysat', BOOLEAN, default_backend='sat'),
-                    _plugin('bdd', 'bdd', BOOLEAN, default_backend='sat')])
-    assert result.plugin_name == 'pysat'
-    assert 'historical default backend' in result.rationale
-
-
-def test_cost_ordering_without_default_bonus():
+def test_the_cheapest_estimate_wins():
     cheap = _plugin('bdd', 'bdd', BOOLEAN,
                     operations={'satisfiable': OperationCapability(cost=10)},
                     default_backend=None)
@@ -186,7 +171,7 @@ def test_transformation_cost_curve_follows_the_size():
     assert _plan(plugins, n_features=500).plugin_name == 'pysat'
 
 
-def test_default_bonus_still_keeps_the_historical_backend_when_estimates_are_close():
+def test_the_descriptor_default_backend_gets_no_preference():
     bdd = PluginManifest(name='bdd', extension='bdd', supported_level=BOOLEAN,
                          transformation_cost=0,
                          operations={'satisfiable': OperationCapability(cost=1)})
@@ -195,9 +180,7 @@ def test_default_bonus_still_keeps_the_historical_backend_when_estimates_are_clo
                            operations={'satisfiable': OperationCapability(cost=50)})
     plugins = [_manifest_plugin('bdd', 'bdd', bdd, default_backend='sat'),
                _manifest_plugin('pysat', 'pysat', pysat, default_backend='sat')]
-    assert _plan(plugins).plugin_name == 'pysat'
-    no_bonus = PlannerPolicy(default_backend_bonus=0)
-    assert _plan(plugins, policy=no_bonus).plugin_name == 'bdd'
+    assert _plan(plugins).plugin_name == 'bdd'
 
 
 def test_approximate_implementations_need_permission():
@@ -258,11 +241,10 @@ def _capped(name, extension, failure, cost=300_000, transformation_failure=0.0):
 
 
 def test_the_failure_share_orders_the_estimates_at_the_cap():
-    # Same estimate after the cap (whatever the excess), and no bonus for the default backend.
+    # Same estimate after the cap (whatever the excess).
     result = _plan([_capped('bdd', 'bdd', 0.9), _capped('pysat', 'pysat', 0.1, cost=900_000)])
     assert result.plugin_name == 'pysat'
     assert '10% of the calibration models of this size did not' in result.rationale
-    assert 'historical default backend' not in result.rationale
 
 
 def test_the_transformation_failures_count_unless_the_model_is_built():

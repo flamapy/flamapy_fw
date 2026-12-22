@@ -9,8 +9,7 @@ the caller already holds or has cached as an artifact) plus the operation's cost
 size. Estimates that reach the calibration's time limit (``ESTIMATE_CAP``) mean "may not
 finish" and are equal for the ranking: the manifests' failure shares order them. Plugins whose
 manifest declares no ``calibration`` are ranked after the calibrated ones.
-The operation's historical ``default_backend`` gets a bonus so that, on plain Boolean
-models, the planner reproduces the 2.x routing where the estimates are close.
+An operation's ``default_backend`` plays no part: the estimates alone decide.
 """
 from collections import deque
 from dataclasses import dataclass, field
@@ -21,24 +20,17 @@ from flamapy.core.manifest import OperationCapability, PluginManifest
 from flamapy.core.models.language_level import LanguageLevel
 from flamapy.core.plugins import Plugin, Plugins
 
-# Scoring weights, in the manifests' unit (estimated milliseconds). A transformation step whose
-# destination has no plugin manifest costs CHAIN_STEP_WEIGHT; matching the descriptor's
-# historical default backend is worth DEFAULT_BACKEND_BONUS.
+# In the manifests' unit (estimated milliseconds): the cost of a transformation step whose
+# destination has no plugin manifest.
 CHAIN_STEP_WEIGHT = 100
-DEFAULT_BACKEND_BONUS = 150
 # The time limit of the calibration runs: an estimate that reaches it stands for "did not finish
-# in time", so the candidates there are ordered by their failure share, without the bonus.
+# in time", so the candidates there are ordered by their failure share.
 ESTIMATE_CAP = 300_000
-
-# Descriptor default_backend values are facade backend names; 'sat' is the one name that
-# differs from its model extension.
-DEFAULT_BACKEND_EXTENSIONS = {'sat': 'pysat'}
 
 
 @dataclass(frozen=True)
 class PlannerPolicy:
     chain_step_weight: int = CHAIN_STEP_WEIGHT
-    default_backend_bonus: int = DEFAULT_BACKEND_BONUS
     estimate_cap: int = ESTIMATE_CAP
 
 
@@ -53,9 +45,8 @@ class Plan:
     rationale: str
     score: int = 0
     alternatives: tuple[str, ...] = field(default=())
-    # The transformation + operation estimate in ms, before the bonus. A heuristic from the
-    # calibration machine, useful to compare candidates, not a prediction of the wall time on
-    # yours.
+    # The transformation + operation estimate in ms. A heuristic from the calibration machine,
+    # useful to compare candidates, not a prediction of the wall time on yours.
     estimated_cost: int = 0
 
     def to_dict(self, source_extension: str = 'fm') -> dict[str, Any]:
@@ -97,17 +88,6 @@ def _implements(plugin: Plugin, operation_name: str) -> bool:
         if descriptor is not None and descriptor.name == operation_name:
             return True
     return False
-
-
-def _descriptor_default_backend(plugins: Plugins, operation_name: str) -> Optional[str]:
-    for plugin in plugins:
-        for operation in plugin.operations:
-            descriptor = getattr(operation, 'facade', None)
-            if descriptor is not None and descriptor.name == operation_name:
-                default = descriptor.default_backend
-                name = default.value if hasattr(default, 'value') else default
-                return DEFAULT_BACKEND_EXTENSIONS.get(name, name)
-    return None
 
 
 def _plugin_extension(plugin: Plugin, source_extension: str) -> str:
@@ -202,7 +182,6 @@ def plan(  # noqa: PLR0913 — keyword-only planning inputs are the documented A
     operation and supports the model's language level / scale.
     """
     chains = shortest_chains(source_extension, m2m_edges)
-    default_backend = _descriptor_default_backend(plugins, operation_name)
     by_extension = {_plugin_extension(plugin, source_extension): plugin for plugin in plugins}
     built = frozenset(available_models)
 
@@ -235,9 +214,6 @@ def plan(  # noqa: PLR0913 — keyword-only planning inputs are the documented A
         if capped:
             reasons.append(f'may not finish ({failure:.0%} of the calibration models of this size '
                            'did not)' if failure else 'may not finish')
-        elif default_backend is not None and extension == default_backend:
-            score -= policy.default_backend_bonus
-            reasons.append('historical default backend')
         if not capability.exact:
             reasons.append('approximate')
         uncalibrated = manifest.calibration is None
