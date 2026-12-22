@@ -80,6 +80,22 @@ class Configuration(VariabilityModel):
             f"The configuration contains features that are not in the model: {', '.join(shown)}"
             f"{', ...' if len(unknown) > max_shown else ''}")
 
+    def selections(self, known: Collection[Any]) -> dict[Any, bool]:
+        """The elements as selected (True) or not (False), for an analysis of Boolean features.
+
+        Raises a FlamaException for the elements that are not in ``known`` and for a text that
+        is neither true nor false (e.g. 'maybe'). An element without a value is selected.
+        """
+        self.check_elements(known)
+        selected: dict[Any, bool] = {}
+        for element, value in self.elements.items():
+            if not (value is None or isinstance(value, (bool, int, float))):
+                raise FlamaException(
+                    f"The configuration gives the feature '{element}' the value {value!r}: "
+                    "expected true or false")
+            selected[element] = value is None or bool(value)
+        return selected
+
     def get_value(self, element: Any) -> Any:
         return self.elements[element]
 

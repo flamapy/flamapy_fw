@@ -42,7 +42,7 @@ class ConfigurationBasicReader(TextToModel):
             raise ConfigurationNotFound(f'Configuration not found: {self._path}')
 
     def get_configuration_from_csv(self, path: pathlib.Path) -> Configuration:
-        elements = {}
+        elements: dict[str, Any] = {}
         with open(path, 'r', encoding='utf-8') as csvfile:
             csv_reader = csv.reader(csvfile)
             for row in csv_reader:
@@ -54,6 +54,10 @@ class ConfigurationBasicReader(TextToModel):
                         f"but found '{row[0]}'")
                 element = row[0]
                 value = convert(row[1])
+                if element in elements and elements[element] != value:
+                    raise ParsingException(
+                        f"{path.name}, line {csv_reader.line_num}: '{element}' already has the "
+                        f"value {elements[element]}")
                 elements[element] = value
         return Configuration(elements)
     
