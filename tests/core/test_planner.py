@@ -246,6 +246,39 @@ def test_uncalibrated_manifests_rank_after_calibrated_ones():
     assert 'uncalibrated' in only_unmeasured.rationale
 
 
+# --- estimates at the calibration's time limit --------------------------------------------------
+
+
+def _capped(name, extension, failure, cost=300_000, transformation_failure=0.0):
+    return _manifest_plugin(name, extension, PluginManifest(
+        name=name, extension=extension, supported_level=BOOLEAN, calibration='test',
+        transformation_cost=0, transformation_failure_curve=((1000, transformation_failure),),
+        operations={'satisfiable': OperationCapability(
+            cost=cost, failure_curve=((1000, failure),))}), default_backend='bdd')
+
+
+def test_the_failure_share_orders_the_estimates_at_the_cap():
+    # Same estimate after the cap (whatever the excess), and no bonus for the default backend.
+    result = _plan([_capped('bdd', 'bdd', 0.9), _capped('pysat', 'pysat', 0.1, cost=900_000)])
+    assert result.plugin_name == 'pysat'
+    assert '10% of the calibration models of this size did not' in result.rationale
+    assert 'historical default backend' not in result.rationale
+
+
+def test_the_transformation_failures_count_unless_the_model_is_built():
+    plugins = [_capped('bdd', 'bdd', 0.1, transformation_failure=0.8),
+               _capped('pysat', 'pysat', 0.5)]
+    assert _plan(plugins).plugin_name == 'pysat'
+    assert _plan(plugins, available_models={'bdd'}).plugin_name == 'bdd'
+
+
+def test_the_failure_share_does_not_matter_below_the_cap():
+    result = _plan([_capped('sharpsat', 'sharpsat', 0.5, cost=10),
+                    _capped('pysat', 'pysat', 0.0, cost=20)])
+    assert result.plugin_name == 'sharpsat'
+    assert 'may not finish' not in result.rationale
+
+
 def test_plan_to_dict():
     data = Plan('bdd_metamodel', 'bdd', (('fm', 'bdd'),), 'cheap', 1, ('pysat',), 12).to_dict()
     assert data == {'plugin': 'bdd_metamodel', 'backend': 'bdd',

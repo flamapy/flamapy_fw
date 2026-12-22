@@ -6,7 +6,9 @@ the plugins' capability manifests (availability, language level, scale, exactnes
 ranked by their estimated cost: the cost of building the backend model (the plugin's
 ``transformation_cost`` for each step of the shortest model-to-model chain, waived for a model
 the caller already holds or has cached as an artifact) plus the operation's cost at the model's
-size. Plugins whose manifest declares no ``calibration`` are ranked after the calibrated ones.
+size. Estimates that reach the calibration's time limit (``ESTIMATE_CAP``) mean "may not
+finish" and are equal for the ranking: the manifests' failure shares order them. Plugins whose
+manifest declares no ``calibration`` are ranked after the calibrated ones.
 The operation's historical ``default_backend`` gets a bonus so that, on plain Boolean
 models, the planner reproduces the 2.x routing where the estimates are close.
 """
@@ -24,6 +26,9 @@ from flamapy.core.plugins import Plugin, Plugins
 # historical default backend is worth DEFAULT_BACKEND_BONUS.
 CHAIN_STEP_WEIGHT = 100
 DEFAULT_BACKEND_BONUS = 150
+# The time limit of the calibration runs: an estimate that reaches it stands for "did not finish
+# in time", so the candidates there are ordered by their failure share, without the bonus.
+ESTIMATE_CAP = 300_000
 
 # Descriptor default_backend values are facade backend names; 'sat' is the one name that
 # differs from its model extension.
@@ -34,6 +39,7 @@ DEFAULT_BACKEND_EXTENSIONS = {'sat': 'pysat'}
 class PlannerPolicy:
     chain_step_weight: int = CHAIN_STEP_WEIGHT
     default_backend_bonus: int = DEFAULT_BACKEND_BONUS
+    estimate_cap: int = ESTIMATE_CAP
 
 
 DEFAULT_POLICY = PlannerPolicy()
@@ -114,6 +120,7 @@ class _Route:
 
     cost: int
     reasons: tuple[str, ...]
+    finished: float = 1.0  # share of the measured models that got through the chain
 
 
 def _route(  # noqa: PLR0913 — one keyword per input of the estimate
@@ -126,6 +133,7 @@ def _route(  # noqa: PLR0913 — one keyword per input of the estimate
     policy: PlannerPolicy,
 ) -> _Route:
     cost = 0
+    finished = 1.0
     reasons: list[str] = []
     for _, destination in chain:
         if destination in available_models:
@@ -135,9 +143,12 @@ def _route(  # noqa: PLR0913 — one keyword per input of the estimate
             reasons.append(f'cached artifact for {destination}')
             continue
         plugin = by_extension.get(destination)
-        cost += (plugin.manifest.transformation_cost_at(n_features) if plugin is not None
-                 else policy.chain_step_weight)
-    return _Route(cost, tuple(reasons))
+        if plugin is None:
+            cost += policy.chain_step_weight
+            continue
+        cost += plugin.manifest.transformation_cost_at(n_features)
+        finished *= 1 - plugin.manifest.transformation_failure_at(n_features)
+    return _Route(cost, tuple(reasons), finished)
 
 
 def _rejection(  # noqa: PLR0913 — one check per manifest field
@@ -195,7 +206,7 @@ def plan(  # noqa: PLR0913 — keyword-only planning inputs are the documented A
     by_extension = {_plugin_extension(plugin, source_extension): plugin for plugin in plugins}
     built = frozenset(available_models)
 
-    scored: list[tuple[bool, int, str, Plan]] = []
+    scored: list[tuple[bool, int, float, str, Plan]] = []
     rejected: list[str] = []
     for plugin in plugins:
         if not _implements(plugin, operation_name):
@@ -216,10 +227,15 @@ def plan(  # noqa: PLR0913 — keyword-only planning inputs are the documented A
                        policy=policy)
         operation_cost = capability.cost_at(n_features)
         estimate = route.cost + operation_cost
-        score = estimate
+        capped = estimate >= policy.estimate_cap
+        score = min(estimate, policy.estimate_cap)
+        failure = 1 - route.finished * (1 - capability.failure_at(n_features)) if capped else 0.0
         reasons = [f'estimated {estimate} ms (transformation {route.cost}, '
                    f'operation {operation_cost})', *route.reasons]
-        if default_backend is not None and extension == default_backend:
+        if capped:
+            reasons.append(f'may not finish ({failure:.0%} of the calibration models of this size '
+                           'did not)' if failure else 'may not finish')
+        elif default_backend is not None and extension == default_backend:
             score -= policy.default_backend_bonus
             reasons.append('historical default backend')
         if not capability.exact:
@@ -227,7 +243,7 @@ def plan(  # noqa: PLR0913 — keyword-only planning inputs are the documented A
         uncalibrated = manifest.calibration is None
         if uncalibrated:
             reasons.append('uncalibrated estimate, ranked after calibrated plugins')
-        scored.append((uncalibrated, score, manifest.name, Plan(
+        scored.append((uncalibrated, score, failure, manifest.name, Plan(
             plugin_name=plugin.name,
             target_extension=extension,
             transformation_chain=chain,
@@ -242,10 +258,11 @@ def plan(  # noqa: PLR0913 — keyword-only planning inputs are the documented A
             f"No installed backend can run '{operation_name}' on this model "
             f'({model_level}, {n_features} features): {details}')
 
-    # Calibrated estimates first, then by score, then by name (deterministic).
-    scored.sort(key=lambda item: (item[0], item[1], item[2]))
-    best = scored[0][3]
-    alternatives = tuple(entry[3].plugin_name for entry in scored[1:])
+    # Calibrated estimates first, then by score, then (at the cap) by failure share, then by
+    # name (deterministic).
+    scored.sort(key=lambda item: item[:4])
+    best = scored[0][4]
+    alternatives = tuple(entry[4].plugin_name for entry in scored[1:])
     return Plan(
         plugin_name=best.plugin_name,
         target_extension=best.target_extension,

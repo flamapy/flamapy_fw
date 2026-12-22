@@ -110,3 +110,13 @@ class TestCostsAndLimits:
         assert PluginManifest(name='x').available
         manifest = PluginManifest(name='x', available=False, unavailable_reason='no binary')
         assert not manifest.available and manifest.unavailable_reason == 'no binary'
+
+    def test_failure_curves(self):
+        manifest = PluginManifest(
+            name='x', transformation_failure_curve=((100, 0.0), (1000, 0.4)),
+            operations={'sampling': OperationCapability(failure_curve=((50, 0.1),))})
+        assert manifest.transformation_failure_at(100) == 0.0
+        assert manifest.transformation_failure_at(101) == 0.4
+        assert manifest.transformation_failure_at(10_000) == 0.4  # stays beyond the last bin
+        assert manifest.capability('sampling').failure_at(10) == 0.1
+        assert manifest.capability('anything').failure_at(10) == 0.0

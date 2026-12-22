@@ -16,6 +16,11 @@ to each other: the planner adds the transformation and the operation estimates o
 and takes the smallest. A constant ``cost`` describes an operation whose time barely depends on
 the model; a ``cost_curve`` gives the estimate per size bin for the ones that do.
 
+Where a calibration run hit its time limit, several backends end up with the same estimate (the
+limit), which says nothing about which one is more likely to finish. A ``failure_curve`` gives
+the share of the measured models of each size bin that did not finish; the planner uses it only
+to order candidates whose estimates reach that limit.
+
 A manifest names the run its costs come from in ``calibration``; the planner ranks manifests
 without one (including the synthesized default) after every calibrated candidate, so an
 unmeasured number never looks cheaper than a measured one. ``exact=False`` capabilities are
@@ -36,6 +41,11 @@ DEFAULT_TRANSFORMATION_COST = 100
 CostCurve = tuple[tuple[int, int], ...]
 
 
+# ((features, share), ...) in increasing order of features: the share, between 0 and 1, of the
+# measured models of that size that did not finish. Beyond the last entry the share stays.
+FailureCurve = tuple[tuple[int, float], ...]
+
+
 def cost_at(curve: CostCurve, n_features: int, default: int) -> int:
     """The cost of a curve for a model of ``n_features`` features (``default`` when it is empty)."""
     if not curve:
@@ -47,6 +57,14 @@ def cost_at(curve: CostCurve, n_features: int, default: int) -> int:
     return -(-last_cost * n_features // max(last_bound, 1))  # ceiling of the linear growth
 
 
+def failure_at(curve: FailureCurve, n_features: int) -> float:
+    """The failure share of a curve for a model of ``n_features`` features (0 when it is empty)."""
+    for bound, share in curve:
+        if n_features <= bound:
+            return share
+    return curve[-1][1] if curve else 0.0
+
+
 @dataclass(frozen=True)
 class OperationCapability:
     """How a plugin implements one logical operation (keyed by its facade name)."""
@@ -55,10 +73,15 @@ class OperationCapability:
     max_features: Optional[int] = None     # practical scale ceiling; None => unbounded
     cost: int = DEFAULT_COST               # estimated ms when no curve is declared
     cost_curve: CostCurve = ()             # estimated ms per size bin, see the module docstring
+    failure_curve: FailureCurve = ()       # share of models that did not finish, per size bin
 
     def cost_at(self, n_features: int) -> int:
         """The estimated cost of the operation on a model of ``n_features`` features."""
         return cost_at(self.cost_curve, n_features, self.cost)
+
+    def failure_at(self, n_features: int) -> float:
+        """The share of the measured models of this size on which the operation did not finish."""
+        return failure_at(self.failure_curve, n_features)
 
 
 @dataclass(frozen=True)
@@ -75,6 +98,8 @@ class PluginManifest:
     # bin); the planner charges it once per plan unless the model is already built or cached.
     transformation_cost: int = DEFAULT_TRANSFORMATION_COST
     transformation_cost_curve: CostCurve = ()
+    # Share of the measured models, per size bin, whose backend model could not be built.
+    transformation_failure_curve: FailureCurve = ()
     # A plugin whose runtime dependency is missing (an external binary, a native package)
     # declares itself unavailable with the reason; the planner reports it instead of choosing
     # a backend that would fail.
@@ -103,6 +128,10 @@ class PluginManifest:
     def transformation_cost_at(self, n_features: int) -> int:
         """The estimated cost of building this plugin's model for ``n_features`` features."""
         return cost_at(self.transformation_cost_curve, n_features, self.transformation_cost)
+
+    def transformation_failure_at(self, n_features: int) -> float:
+        """The share of the measured models of this size whose backend model was not built."""
+        return failure_at(self.transformation_failure_curve, n_features)
 
 
 def synthesized_manifest(name: str, extension: Optional[str] = None) -> PluginManifest:
