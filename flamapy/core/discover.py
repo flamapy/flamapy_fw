@@ -210,12 +210,26 @@ class DiscoverMetamodels:
         return plugin.use_transformation_m2m(src, dst)
 
     def get_operation(self, src: VariabilityModel, operation_name: str) -> Operation:
-        plugin = self.plugins.get_plugin_by_variability_model(src)
-        return plugin.get_operation(operation_name)
+        return self._get_operation(
+            self.plugins.get_plugin_by_variability_model(src), operation_name)
+
+    def _get_operation(self, plugin: Plugin, operation_name: str) -> Operation:
+        """The operation of the plugin; when it has none, the error names the ones that do."""
+        try:
+            return plugin.get_operation(operation_name)
+        except OperationNotFound as exc:
+            others = ', '.join(sorted(
+                other.name for other in self.get_plugins_with_operation(operation_name)))
+            if not others:
+                raise OperationNotFound(
+                    f"No installed plugin has the operation '{operation_name}'.") from exc
+            raise OperationNotFound(
+                f"The '{plugin.name}' plugin does not have the operation '{operation_name}'. "
+                f"These ones do: {others}.") from exc
 
     def use_operation(self, src: VariabilityModel, operation_name: str) -> Operation:
         plugin = self.plugins.get_plugin_by_variability_model(src)
-        operation = plugin.get_operation(operation_name)
+        operation = self._get_operation(plugin, operation_name)
         return plugin.use_operation(operation, src)
 
     # pylint: disable=too-many-arguments
@@ -244,7 +258,7 @@ class DiscoverMetamodels:
             plugin, model, operation_name = self._route_to_operation(
                 vm_orig.resolve_imports(), operation_name)
 
-        operation = plugin.get_operation(operation_name)
+        operation = self._get_operation(plugin, operation_name)
         if isinstance(operation, OperationWithConfiguration):
             if configuration_file is None:
                 raise ConfigurationNotFound(

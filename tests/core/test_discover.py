@@ -137,6 +137,14 @@ class TestDiscoverUseOperationFromFile(TestCase):
         with raises(OperationNotFound):
             self.discover.use_operation_from_file("Unexist", self.filename)
 
+    def test_the_error_names_the_plugins_that_have_the_operation(self):
+        model = self.discover.plugins.get_plugin_by_name("plugin1").use_transformation_t2m(
+            self.filename)
+        with raises(OperationNotFound, match="No installed plugin has the operation 'Unexist'"):
+            self.discover.get_operation(model, "Unexist")
+        with raises(OperationNotFound, match="'plugin1' plugin does not .* 'Operation3'.*: plugin3"):
+            self.discover.get_operation(model, "Operation3")
+
     def test_discover_use_operation_from_file_no_step(self):
         self.discover.use_operation_from_file("Satisfiable", self.filename)
         self.discover.use_operation_from_file("Operation1", self.filename)
