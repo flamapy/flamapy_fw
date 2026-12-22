@@ -65,7 +65,7 @@ def _check_limits(timeout: Optional[float], memory_limit_mb: Optional[float]) ->
 
 def _group_memory(group: int) -> int:
     """Resident bytes of the processes of a group: the child and what it started."""
-    if sys.platform.startswith('linux'):
+    if sys.platform != 'win32' and os.path.exists('/proc/self/stat'):  # Linux
         page = os.sysconf('SC_PAGE_SIZE')
         total = 0
         for entry in os.listdir('/proc'):
@@ -98,7 +98,7 @@ def _portable(error: BaseException) -> BaseException:
 
 
 def _child(connection: Any, task: Callable[..., Any], args: tuple[Any, ...]) -> None:
-    if os.name == 'posix':
+    if sys.platform != 'win32':
         os.setsid()  # a group of its own, so that what it starts can be killed with it
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter('always')
@@ -209,7 +209,7 @@ class IsolatedCall:
     def kill(self) -> None:
         """Stop the process, if it is still running, and what it started."""
         if self._process.is_alive():
-            if os.name == 'posix':
+            if sys.platform != 'win32':
                 try:
                     os.killpg(self._process.pid, signal.SIGKILL)
                 except (ProcessLookupError, PermissionError):
