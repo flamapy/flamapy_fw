@@ -64,3 +64,31 @@ def test_unknown_configuration_elements_get_a_suggestion():
         Configuration({'Bluetoth': True, 'zz': True, 'GPS': True}).check_elements(
             ['Bluetooth', 'GPS'])
     Configuration({'GPS': True}).check_elements(['GPS'])
+
+
+def test_an_element_with_two_values_is_an_error_and_a_repeated_line_is_not(tmp_path):
+    assert _read(tmp_path, 'A,True\nA,True\n').elements == {'A': True}
+    with pytest.raises(ParsingException, match="line 2: 'A' already has the value True"):
+        _read(tmp_path, 'A,True\nA,False\n')
+
+
+def test_selections_are_booleans():
+    elements = {'A': True, 'B': False, 'C': 0, 'D': 1, 'E': None}
+    assert Configuration(elements).selections('ABCDE') == {
+        'A': True, 'B': False, 'C': False, 'D': True, 'E': True}
+    with pytest.raises(FlamaException, match="'A' the value 'maybe': expected true or false"):
+        Configuration({'A': 'maybe'}).selections('A')
+
+
+def test_reader_options_reach_only_the_readers_that_declare_them():
+    class Reader(_BrokenReader):
+        def __init__(self, path, allow=False):
+            super().__init__(path)
+            self.allow = allow
+
+        def transform(self):
+            return self.allow
+
+    assert read_file('m.foo', [Reader], allow=True, other=1) is True
+    with pytest.raises(ParsingException):
+        read_file('m.foo', [_BrokenReader], allow=True)

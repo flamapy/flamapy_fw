@@ -1,6 +1,7 @@
 import logging
 import os
 from collections import UserList
+from inspect import signature
 from importlib.metadata import PackageNotFoundError, version as metadata_version
 from types import ModuleType
 from typing import Any, Callable, Iterable, Type, cast
@@ -26,13 +27,17 @@ from flamapy.core.transformations import (
 from flamapy.core.utils import filename_matches_extension
 
 
-def read_file(path: str, readers: Iterable[Type[TextToModel]]) -> VariabilityModel:
+def read_file(path: str, readers: Iterable[Type[TextToModel]],
+              **options: Any) -> VariabilityModel:
     """Read ``path`` with the reader whose extension matches it, the most specific one if
     several do (e.g. 'uvl.json' over 'json').
 
     Whatever a reader fails with on a malformed file (a JSON or XML error, a missing key)
     is raised as a ParsingException that names the file. Errors of the file system, such as
     FileNotFoundError, are left as they are.
+
+    ``options`` are keyword arguments for the reader (e.g. ``allow_malformed_model``); a reader
+    that does not declare one of them is called without it.
     """
     readers = list(readers)
     name = os.path.basename(path)  # not the folder: the message may reach a remote client
@@ -45,7 +50,9 @@ def read_file(path: str, readers: Iterable[Type[TextToModel]]) -> VariabilityMod
             f"{', '.join(extensions) or 'none'}")
     reader = max(matching, key=lambda candidate: len(candidate.get_source_extension()))
     try:
-        return reader(path).transform()
+        accepted = signature(reader.__init__).parameters
+        return reader(path, **{name: value for name, value in options.items()
+                               if name in accepted}).transform()
     except (FlamaException, OSError):
         raise
     except Exception as exc:
@@ -104,10 +111,10 @@ class Plugin:
     def use_operation(self, operation: Operation, src: VariabilityModel) -> Operation:
         return operation.execute(model=src)
 
-    def use_transformation_t2m(self, src: str) -> VariabilityModel:
+    def use_transformation_t2m(self, src: str, **options: Any) -> VariabilityModel:
         candidates = [transformation for transformation in self.transformations
                       if issubclass(transformation, TextToModel)]
-        return read_file(src, candidates)
+        return read_file(src, candidates, **options)
 
     def use_transformation_m2t(self, src: VariabilityModel, dst: str) -> str:
         # Prefer the most specific matching extension (e.g. 'uvl.json' over 'json').

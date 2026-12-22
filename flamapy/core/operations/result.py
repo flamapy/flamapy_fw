@@ -5,7 +5,7 @@ the envelope (append ``.value``/``.unwrap()`` for the bare value); the CLI print
 and shows the provenance under ``-v``. Services and harnesses build it directly with
 :func:`flamapy.core.execution.run_and_wrap`.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Generic, Optional, TypeVar
 
 T = TypeVar('T')
@@ -17,15 +17,23 @@ class OperationResult(Generic[T]):
     operation: str                       # logical operation name (facade/descriptor name)
     plugin: Optional[str] = None         # plugin that executed it
     backend: Optional[str] = None        # model extension it ran on
-    exact: bool = True                   # False for approximate/estimated results
+    exact: bool = True                   # False when there are caveats (see below)
     model_hash: Optional[str] = None     # canonical content hash of the analyzed model
     wall_time: float = 0.0               # seconds spent in execute()
     planner: Optional[str] = None        # how the backend was chosen (3.0 planner)
     cache_hit: bool = False              # artifact cache hit (3.0 cache)
     metadata: dict[str, Any] = field(default_factory=dict)
+    # Why the result is not exact, one reason each; empty exactly when ``exact`` is True.
+    caveats: tuple[str, ...] = ()
 
     def unwrap(self) -> T:
         return self.value
+
+    def with_caveats(self, *caveats: str) -> 'OperationResult[T]':
+        """This envelope with more reasons for not being exact (itself when none is given)."""
+        if not caveats:
+            return self
+        return replace(self, exact=False, caveats=(*self.caveats, *caveats))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -39,4 +47,5 @@ class OperationResult(Generic[T]):
             'planner': self.planner,
             'cache_hit': self.cache_hit,
             'metadata': self.metadata,
+            'caveats': list(self.caveats),
         }

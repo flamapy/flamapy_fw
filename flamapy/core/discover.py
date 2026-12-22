@@ -193,9 +193,11 @@ class DiscoverMetamodels:
         plugin = self.plugins.get_plugin_by_variability_model(src)
         return plugin.use_transformation_m2t(src, dst)
 
-    def use_transformation_t2m(self, src: str, dst: str) -> VariabilityModel:
+    def use_transformation_t2m(self, src: str, dst: str, **options: Any) -> VariabilityModel:
+        """Read ``src`` with a reader of the ``dst`` plugin. ``options`` are passed to the
+        reader when it declares them, e.g. ``allow_malformed_model=True``."""
         plugin = self.plugins.get_plugin_by_extension(dst)
-        return plugin.use_transformation_t2m(src)
+        return plugin.use_transformation_t2m(src, **options)
 
     def use_transformation_m2m(self, src: VariabilityModel, dst: str) -> VariabilityModel:
         plugin = self.plugins.get_plugin_by_extension(dst)
@@ -237,7 +239,8 @@ class DiscoverMetamodels:
             if configuration_file is None:
                 raise ConfigurationNotFound(
                     f"The operation '{operation_name}' needs a configuration_file.")
-            configuration = self.__transform_to_model_from_file(configuration_file)
+            configuration = self.__transform_to_model_from_file(
+                configuration_file, configuration=True)
             configuration = cast(Configuration, configuration)
             is_full_value = is_full if is_full is not None else False
             configuration.set_full(is_full_value)
@@ -274,7 +277,8 @@ class DiscoverMetamodels:
             if configuration_file is None:
                 raise ConfigurationNotFound(
                     f"The operation '{operation_name}' needs a configuration_file.")
-            configuration = self.__transform_to_model_from_file(configuration_file)
+            configuration = self.__transform_to_model_from_file(
+                configuration_file, configuration=True)
             configuration = cast(Configuration, configuration)
             is_full_value = is_full if is_full is not None else False
             configuration.set_full(is_full_value)
@@ -283,8 +287,14 @@ class DiscoverMetamodels:
         operation = plugin.use_operation(operation, vm_temp)
         return operation.get_result()
 
-    def __transform_to_model_from_file(self, file: str) -> VariabilityModel:
-        return read_file(file, self.get_transformations_t2m())
+    def __transform_to_model_from_file(
+        self, file: str, *, configuration: bool = False
+    ) -> VariabilityModel:
+        """Read a model, or a configuration: both may be '.json' files."""
+        readers = [reader for plugin in self.plugins for reader in plugin.transformations
+                   if issubclass(reader, TextToModel)
+                   and (plugin.variability_model is Configuration) == configuration]
+        return read_file(file, readers)
 
     def _route_to_operation(
         self, plugin: Plugin, model: VariabilityModel, operation_name: str

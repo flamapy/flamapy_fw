@@ -6,6 +6,12 @@ class ParsingException(FlamaException):
     """A model or configuration file could not be read."""
 
 
+class MalformedModelError(ParsingException):
+    """The model can be read, but it does not say which model its author meant: a repeated
+    feature or attribute, a constraint on a feature that does not exist, a missing import.
+    Unrelated to its satisfiability: a well-formed model may have no products."""
+
+
 class PluginNotFound(FlamaException):
     pass
 

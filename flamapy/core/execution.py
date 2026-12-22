@@ -26,6 +26,10 @@ from flamapy.core.operations import Operation
 from flamapy.core.operations.result import OperationResult
 
 
+# The caveat of the operations tagged ``exact = False``: the algorithm itself approximates.
+APPROXIMATE_CAVEAT = 'approximate algorithm'
+
+
 def run_and_wrap(
     operation: Operation,
     model: Optional[VariabilityModel],
@@ -45,14 +49,16 @@ def run_and_wrap(
     start = time.perf_counter()
     operation.execute(model)  # type: ignore[arg-type]
     wall_time = time.perf_counter() - start
+    exact = getattr(operation, 'exact', True)
     return OperationResult(
         value=operation.get_result(),
         operation=operation_name or type(operation).__name__,
         plugin=plugin,
         backend=model.get_extension() if model is not None else None,
-        exact=getattr(operation, 'exact', True),
+        exact=exact,
         model_hash=model_hash,
         wall_time=wall_time,
+        caveats=() if exact else (APPROXIMATE_CAVEAT,),
     )
 
 
