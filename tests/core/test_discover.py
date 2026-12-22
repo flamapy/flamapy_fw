@@ -6,7 +6,7 @@ from pytest import raises
 from unittest import TestCase
 
 from flamapy.core import discover
-from flamapy.core.exceptions import OperationNotFound
+from flamapy.core.exceptions import NoCompatibleBackendError, OperationNotFound
 from flamapy.core.discover import DiscoverMetamodels
 from flamapy.core.models import VariabilityModel
 from flamapy.core.plugins import PluginNotFound
@@ -151,5 +151,5 @@ class TestDiscoverUseOperationFromFile(TestCase):
 
     def test_discover_use_operation_from_file_unreachable_way(self):
         filename = tempfile.NamedTemporaryFile(suffix=".xml2").name
-        with raises(NotImplementedError):
+        with raises(NoCompatibleBackendError, match="No installed plugin can run 'Operation1'"):
             self.discover.use_operation_from_file("Operation1", filename)

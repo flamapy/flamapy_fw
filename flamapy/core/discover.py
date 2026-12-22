@@ -4,14 +4,19 @@ from importlib import import_module
 from importlib.metadata import EntryPoint, entry_points as metadata_entry_points
 from pkgutil import iter_modules
 from types import ModuleType
-from typing import Any, Iterable, Optional, Protocol, Type, runtime_checkable, cast
+from typing import Any, Iterable, Mapping, Optional, Protocol, Type, runtime_checkable, cast
 
-from flamapy.core.exceptions import OperationNotFound
-from flamapy.core.exceptions import ConfigurationNotFound
+from flamapy.core import cache
+from flamapy.core.exceptions import (
+    ConfigurationNotFound,
+    NoCompatibleBackendError,
+    OperationNotFound,
+)
 from flamapy.core.models import VariabilityModel
+from flamapy.core.models.language_level import LanguageLevel, MajorLevel
 from flamapy.core.operations import Operation
 from flamapy.core.operations.descriptor import OperationDescriptor, collect_descriptors
-from flamapy.core.planner import shortest_chains
+from flamapy.core.planner import Plan, plan, shortest_chains
 from flamapy.core.plugins import Operations, Plugin, Plugins, read_file
 from flamapy.core.transformations import Transformation
 from flamapy.core.transformations.text_to_model import TextToModel
@@ -221,34 +226,34 @@ class DiscoverMetamodels:
         configuration_file: Optional[str] = None,
         is_full: Optional[bool] = False,
     ) -> Any:
-        if operation_name not in self.get_name_operations():
-            raise OperationNotFound(f"No installed plugin has the operation '{operation_name}'.")
-        vm_temp = vm_orig
-        if plugin_name is not None:
-            plugin = self.plugins.get_plugin_by_name(plugin_name)
-            # vm_temp = plugin.use_transformation_t2m(file)
-        else:
-            # vm_temp = self.__transform_to_model_from_file(file)
-            plugin = self.plugins.get_plugin_by_extension(vm_orig.get_extension())
+        """Run an operation on a model, transforming it first when it is needed.
 
-            if operation_name not in self.get_name_operations_by_plugin(plugin.name):
-                plugin, vm_temp = self._route_to_operation(plugin, vm_temp, operation_name)
+        ``operation_name`` is the name of an implementation (``'PySATCoreFeatures'``), which is
+        the one that runs, or the generic name of an operation with several of them
+        (``'CoreFeatures'``). The query planner then chooses, as in the Python facade: only
+        among the exact implementations that support the whole model, and it raises
+        :class:`NoCompatibleBackendError` when there is none. ``plugin_name`` runs the
+        implementation of that plugin instead, whose model ``vm_orig`` must be.
+        """
+        self._check_operation(operation_name)
+        if plugin_name is not None:
+            plugin, model = (self.plugins.get_plugin_by_name(plugin_name),
+                             vm_orig.resolve_imports())
+        else:
+            plugin, model, operation_name = self._route_to_operation(
+                vm_orig.resolve_imports(), operation_name)
 
         operation = plugin.get_operation(operation_name)
         if isinstance(operation, OperationWithConfiguration):
             if configuration_file is None:
                 raise ConfigurationNotFound(
                     f"The operation '{operation_name}' needs a configuration_file.")
-            configuration = self.__transform_to_model_from_file(
-                configuration_file, configuration=True)
-            configuration = cast(Configuration, configuration)
-            is_full_value = is_full if is_full is not None else False
-            configuration.set_full(is_full_value)
+            configuration = cast(Configuration, self.__transform_to_model_from_file(
+                configuration_file, configuration=True))
+            configuration.set_full(bool(is_full))
             operation.set_configuration(configuration)
 
-        operation = plugin.use_operation(operation, vm_temp)
-
-        return operation.get_result()
+        return plugin.use_operation(operation, model).get_result()
 
     # pylint: disable=too-many-arguments
     def use_operation_from_file(
@@ -259,33 +264,20 @@ class DiscoverMetamodels:
         configuration_file: Optional[str] = None,
         is_full: Optional[bool] = False,
     ) -> Any:
+        """Read a model and run an operation on it: see :meth:`use_operation_from_vm`.
+
+        With ``plugin_name``, the model is read with a reader of that plugin."""
+        self._check_operation(operation_name)
+        if plugin_name is not None:
+            model = self.plugins.get_plugin_by_name(plugin_name).use_transformation_t2m(file)
+        else:
+            model = self.__transform_to_model_from_file(file)
+        return self.use_operation_from_vm(
+            operation_name, model, plugin_name, configuration_file, is_full)
+
+    def _check_operation(self, operation_name: str) -> None:
         if operation_name not in self.get_name_operations():
             raise OperationNotFound(f"No installed plugin has the operation '{operation_name}'.")
-
-        if plugin_name is not None:
-            plugin = self.plugins.get_plugin_by_name(plugin_name)
-            vm_temp = plugin.use_transformation_t2m(file)
-        else:
-            vm_temp = self.__transform_to_model_from_file(file)
-            plugin = self.plugins.get_plugin_by_extension(vm_temp.get_extension())
-
-            if operation_name not in self.get_name_operations_by_plugin(plugin.name):
-                plugin, vm_temp = self._route_to_operation(plugin, vm_temp, operation_name)
-
-        operation = plugin.get_operation(operation_name)
-        if isinstance(operation, OperationWithConfiguration):
-            if configuration_file is None:
-                raise ConfigurationNotFound(
-                    f"The operation '{operation_name}' needs a configuration_file.")
-            configuration = self.__transform_to_model_from_file(
-                configuration_file, configuration=True)
-            configuration = cast(Configuration, configuration)
-            is_full_value = is_full if is_full is not None else False
-            configuration.set_full(is_full_value)
-            operation.set_configuration(configuration)
-
-        operation = plugin.use_operation(operation, vm_temp)
-        return operation.get_result()
 
     def __transform_to_model_from_file(
         self, file: str, *, configuration: bool = False
@@ -296,32 +288,96 @@ class DiscoverMetamodels:
                    and (plugin.variability_model is Configuration) == configuration]
         return read_file(file, readers)
 
-    def _route_to_operation(
-        self, plugin: Plugin, model: VariabilityModel, operation_name: str
-    ) -> tuple[Plugin, VariabilityModel]:
-        """Route ``model`` to a plugin implementing ``operation_name`` (planner BFS).
-
-        Replaces the 2.x-era recursive extension-graph search: the shortest
-        model-to-model chain wins, deterministic name tie-break.
-        """
+    def plan_operation(
+        self,
+        operation_name: str,
+        model: VariabilityModel,
+        *,
+        model_level: Optional[LanguageLevel] = None,
+        available_models: Iterable[str] = (),
+        inputs: Optional[Mapping[str, Any]] = None,
+    ) -> Plan:
+        """Which backend the query planner chooses to run a facade operation
+        (``'core_features'``) on ``model``. ``model_level`` is the model's language level, for a
+        caller that already knows it; see :func:`flamapy.core.planner.plan` for the rest."""
         edges = [(m2m.get_source_extension(), m2m.get_destination_extension())
                  for m2m in self.get_transformations_m2m()]
-        chains = shortest_chains(plugin.get_extension(), edges)
-        best: Optional[tuple[tuple[int, str], Plugin, tuple[tuple[str, str], ...]]] = None
-        for candidate in self.get_plugins_with_operation(operation_name):
-            try:
-                extension = candidate.get_extension()
-            except AttributeError:
-                continue  # operation-only plugin without a model of its own
-            if extension not in chains:
-                continue
-            key = (len(chains[extension]), candidate.name)
-            if best is None or key < best[0]:
-                best = (key, candidate, chains[extension])
-        if best is None:
-            raise NotImplementedError("Way to execute operation not found")
-        _, target_plugin, chain = best
+        model_hash = model.canonical_hash()
+        return plan(
+            operation_name,
+            source_extension=model.get_extension(),
+            model_level=(model_level or model.language_level()
+                         or LanguageLevel(MajorLevel.BOOLEAN)),
+            n_features=model.size() or 0,
+            plugins=self.plugins,
+            m2m_edges=edges,
+            artifact_available=lambda extension: cache.available_for(model_hash, extension),
+            available_models=available_models,
+            inputs=inputs,
+        )
+
+    def _implementations(self, operation_name: str) -> list[tuple[Plugin, Type[Operation]]]:
+        """The operation classes with that name or, for a generic name, its implementations."""
+        concrete = [(plugin, operation) for plugin in self.plugins
+                    for operation in plugin.operations if not inspect.isabstract(operation)]
+        return ([found for found in concrete if found[1].__name__ == operation_name]
+                or [found for found in concrete
+                    if found[1].__base__ and found[1].__base__.__name__ == operation_name])
+
+    def _route_to_operation(
+        self, model: VariabilityModel, operation_name: str
+    ) -> tuple[Plugin, VariabilityModel, str]:
+        """The plugin that runs the operation, the model transformed for it, and the name of
+        the implementation.
+
+        The planner chooses among the implementations of a generic name. Otherwise (the caller
+        names one, or the planner knows nothing about the model) the shortest model-to-model
+        chain wins, then the plugin's name, but a generic name never runs an approximate
+        implementation when there are exact ones to choose from.
+        """
+        candidates = self._implementations(operation_name)
+        descriptor = getattr(candidates[0][1], 'facade', None) if candidates else None
+        if (descriptor is not None and descriptor.selectable_backend
+                and candidates[0][1].__name__ != operation_name):
+            if model.language_level() is not None:
+                return self._route_with_planner(model, operation_name, descriptor.name)
+            candidates = [found for found in candidates if found[1].exact]
+
+        edges = [(m2m.get_source_extension(), m2m.get_destination_extension())
+                 for m2m in self.get_transformations_m2m()]
+        chains = shortest_chains(model.get_extension(), edges)
+        reachable = [
+            (len(chains[plugin.get_extension()]), plugin.name, plugin, operation)
+            for plugin, operation in candidates
+            # An operation-only plugin has no model of its own to transform to.
+            if plugin.variability_model is not None and plugin.get_extension() in chains]
+        if not reachable:
+            raise NoCompatibleBackendError(
+                f"No installed plugin can run '{operation_name}' on a "
+                f"'{model.get_extension()}' model.")
+        _, _, plugin, operation = min(reachable, key=lambda found: found[:2])
+        return (plugin, self._transform_along(model, chains[plugin.get_extension()]),
+                operation.__name__)
+
+    def _route_with_planner(
+        self, model: VariabilityModel, generic_name: str, facade_name: str
+    ) -> tuple[Plugin, VariabilityModel, str]:
+        try:
+            chosen = self.plan_operation(facade_name, model)
+        except NoCompatibleBackendError as error:
+            names = ', '.join(sorted(
+                operation.__name__ for _, operation in self._implementations(generic_name)))
+            raise NoCompatibleBackendError(
+                f'{error}. To run one anyway, on the part of the model it supports, name it: '
+                f'{names}.') from error
+        LOGGER.info("'%s' planned on %s", generic_name, chosen.rationale)
+        plugin = self.plugins.get_plugin_by_name(chosen.plugin_name)
+        return (plugin, self._transform_along(model, chosen.transformation_chain),
+                plugin.operations.search_by_name(generic_name).__name__)
+
+    def _transform_along(
+        self, model: VariabilityModel, chain: Iterable[tuple[str, str]]
+    ) -> VariabilityModel:
         for _, destination in chain:
-            model = self.plugins.get_plugin_by_extension(
-                destination).use_transformation_m2m(model, destination)
-        return target_plugin, model
+            model = self.use_transformation_m2m(model, destination)
+        return model
