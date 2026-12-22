@@ -50,4 +50,16 @@ class NoCompatibleBackendError(FlamaException):
 
 
 class OperationTimeout(FlamaException):
-    """An asynchronously executed operation exceeded its wall-clock deadline."""
+    """An operation did not finish before its deadline, or it was cancelled."""
+
+
+class MemoryLimitExceeded(FlamaException):
+    """An operation used more memory than its limit, and its process was stopped."""
+
+
+class OperationCrashed(FlamaException):
+    """The process that ran an operation died without a result, e.g. a solver crashed."""
+
+
+class BackendBusy(FlamaException):
+    """An abandoned job is still using the backend, and it cannot be interrupted."""
