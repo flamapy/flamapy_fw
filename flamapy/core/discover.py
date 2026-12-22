@@ -6,11 +6,11 @@ from pkgutil import iter_modules
 from types import ModuleType
 from typing import Any, Iterable, Mapping, Optional, Protocol, Type, runtime_checkable, cast
 
-from flamapy.core import cache
 from flamapy.core.exceptions import (
     ConfigurationNotFound,
     NoCompatibleBackendError,
     OperationNotFound,
+    PluginNotFound,
 )
 from flamapy.core.models import VariabilityModel
 from flamapy.core.models.language_level import LanguageLevel, MajorLevel
@@ -302,7 +302,6 @@ class DiscoverMetamodels:
         caller that already knows it; see :func:`flamapy.core.planner.plan` for the rest."""
         edges = [(m2m.get_source_extension(), m2m.get_destination_extension())
                  for m2m in self.get_transformations_m2m()]
-        model_hash = model.canonical_hash()
         return plan(
             operation_name,
             source_extension=model.get_extension(),
@@ -311,10 +310,17 @@ class DiscoverMetamodels:
             n_features=model.size() or 0,
             plugins=self.plugins,
             m2m_edges=edges,
-            artifact_available=lambda extension: cache.available_for(model_hash, extension),
+            artifact_available=lambda extension: self._is_cached(model, extension),
             available_models=available_models,
             inputs=inputs,
         )
+
+    def _is_cached(self, model: VariabilityModel, extension: str) -> bool:
+        try:
+            plugin = self.plugins.get_plugin_by_extension(extension)
+        except PluginNotFound:
+            return False
+        return plugin.has_cached_model(model, extension)
 
     def _implementations(self, operation_name: str) -> list[tuple[Plugin, Type[Operation]]]:
         """The operation classes with that name or, for a generic name, its implementations."""

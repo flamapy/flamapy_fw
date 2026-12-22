@@ -3,8 +3,9 @@ import os
 from collections import UserList
 from inspect import signature
 from importlib.metadata import PackageNotFoundError, version as metadata_version
+from pathlib import Path
 from types import ModuleType
-from typing import Any, Callable, Iterable, Type, cast
+from typing import Any, Callable, Iterable, Optional, Type, cast
 
 from flamapy.core import cache
 from flamapy.core.exceptions import (
@@ -134,7 +135,7 @@ class Plugin:
         result = transformation(path=dst, source_model=src)
         return result.transform()
 
-    def use_transformation_m2m(self, src: VariabilityModel, dst: str) -> VariabilityModel:
+    def __m2m_transformation(self, src: VariabilityModel, dst: str) -> ModelToModel:
         def filter_transformations(transformation: Type[Transformation]) -> bool:
             return (
                 issubclass(transformation, ModelToModel)
@@ -145,22 +146,45 @@ class Plugin:
         transformation_class: Type[ModelToModel] = cast(
             Type[ModelToModel], self.__get_transformation(filter_transformations)
         )
-        transformation = transformation_class(src)
-        if issubclass(transformation_class, CacheableModelToModel) and cache.enabled():
-            return self.__transform_with_cache(
-                cast(CacheableModelToModel, transformation), src, dst)
+        return transformation_class(src)
+
+    def use_transformation_m2m(self, src: VariabilityModel, dst: str) -> VariabilityModel:
+        transformation = self.__m2m_transformation(src, dst)
+        if isinstance(transformation, CacheableModelToModel) and cache.enabled():
+            return self.__transform_with_cache(transformation, src, dst)
         return transformation.transform()
+
+    def has_cached_model(self, src: VariabilityModel, dst: str) -> bool:
+        """Whether :meth:`use_transformation_m2m` would load its result from the artifact
+        cache: with the current options, format and plugin version, not any artifact."""
+        if not cache.enabled():
+            return False
+        try:
+            transformation = self.__m2m_transformation(src, dst)
+        except FlamaException:
+            return False  # no such transformation, or its options are not valid
+        if not isinstance(transformation, CacheableModelToModel):
+            return False
+        path = self.__artifact_path(transformation, src, dst)
+        return path is not None and path.is_file()
+
+    def __artifact_path(
+        self, transformation: "CacheableModelToModel", src: VariabilityModel, dst: str
+    ) -> Optional[Path]:
+        model_hash = src.canonical_hash()
+        if model_hash is None:
+            return None
+        key = cache.artifact_key(
+            model_hash, dst, transformation.cache_options(),
+            transformation.artifact_format_version, self.__version())
+        return cache.artifact_path(model_hash, dst, key, transformation.artifact_suffix)
 
     def __transform_with_cache(
         self, transformation: "CacheableModelToModel", src: VariabilityModel, dst: str
     ) -> VariabilityModel:
-        model_hash = src.canonical_hash()
-        if model_hash is None:
+        path = self.__artifact_path(transformation, src, dst)
+        if path is None:
             return transformation.transform()
-        key = cache.artifact_key(
-            model_hash, dst, transformation.cache_options(),
-            transformation.artifact_format_version, self.__version())
-        path = cache.artifact_path(model_hash, dst, key, transformation.artifact_suffix)
         artifact = cache.lookup(path)
         if artifact is not None:
             try:

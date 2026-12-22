@@ -126,12 +126,22 @@ def test_corrupt_artifact_recomputes(plugin, cache_env):
     assert FakeCacheableTransformation.transform_calls == 2
 
 
-def test_available_for_planner_hook(plugin, cache_env):
+def test_has_cached_model_is_true_only_for_what_would_be_loaded(plugin, cache_env, monkeypatch):
     source = SourceModel()
-    assert not cache.available_for(source.canonical_hash(), 'tgt')
+    assert not plugin.has_cached_model(source, 'tgt')
     plugin.use_transformation_m2m(source, 'tgt')
-    assert cache.available_for(source.canonical_hash(), 'tgt')
-    assert not cache.available_for(source.canonical_hash(), 'other')
+    assert plugin.has_cached_model(source, 'tgt')
+    assert not plugin.has_cached_model(SourceModel('another'), 'tgt')
+    assert not plugin.has_cached_model(SourceModel(hashed=False), 'tgt')
+    assert not plugin.has_cached_model(source, 'other')  # no such transformation
+    with monkeypatch.context() as patch:  # an artifact of another version or option
+        patch.setattr(FakeCacheableTransformation, 'cache_options', lambda self: {'order': 'x'})
+        assert not plugin.has_cached_model(source, 'tgt')
+    with monkeypatch.context() as patch:
+        patch.setattr(FakeCacheableTransformation, 'artifact_format_version', 2)
+        assert not plugin.has_cached_model(source, 'tgt')
+    monkeypatch.setenv('FLAMAPY_NO_CACHE', '1')
+    assert not plugin.has_cached_model(source, 'tgt')
 
 
 def test_prune_drops_least_recently_used(cache_env, monkeypatch):

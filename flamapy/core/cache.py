@@ -4,11 +4,10 @@ On by default since 3.0: set ``FLAMAPY_NO_CACHE=1`` to opt out (2.9 shipped it o
 behind the now-retired ``FLAMAPY_CACHE=1``). Cache directory precedence: ``FLAMAPY_CACHE_DIR`` >
 ``$XDG_CACHE_HOME/flamapy`` > ``~/.flamapy/cache``. Artifacts are keyed by the model's
 canonical hash, the target extension, the transformation's options and format version, and
-the plugin version — and stored under ``<hash16>-<extension>-<digest>.<suffix>`` so
-availability by (model, extension) is a glob away (the planner's ``artifact_available``
-hook). Writes are atomic (``os.replace``); the cache is pruned LRU to
-``FLAMAPY_CACHE_MAX_MB`` (default 500). A corrupt artifact is never fatal: loads fall back
-to recomputation.
+the plugin version — and stored under ``<hash16>-<extension>-<digest>.<suffix>``. The planner
+counts a backend model as free when that exact file exists (``Plugin.has_cached_model``).
+Writes are atomic (``os.replace``); the cache is pruned LRU to ``FLAMAPY_CACHE_MAX_MB``
+(default 500). A corrupt artifact is never fatal: loads fall back to recomputation.
 """
 import hashlib
 import logging
@@ -81,14 +80,6 @@ def store(path: Path, write: Any) -> None:
         Path(temporary).unlink(missing_ok=True)
         return
     prune()
-
-
-def available_for(model_hash: Optional[str], target_extension: str) -> bool:
-    """Whether any artifact exists for (model, extension) — the planner's hook."""
-    if not enabled() or not model_hash or not directory().is_dir():
-        return False
-    pattern = f'{model_hash[:16]}-{target_extension}-*'
-    return any(directory().glob(pattern))
 
 
 def prune(max_mb: Optional[int] = None) -> None:
