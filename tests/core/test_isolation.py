@@ -17,7 +17,7 @@ from flamapy.core.exceptions import (
     OperationCrashed,
     OperationTimeout,
 )
-from flamapy.core.isolation import IsolatedCall
+from flamapy.core.isolation import IsolatedCall, first_result
 
 posix = pytest.mark.skipif(os.name != 'posix', reason='process groups and signals')
 
@@ -143,3 +143,52 @@ def test_a_platform_without_processes(monkeypatch):
     assert not isolation.processes_available()
     with pytest.raises(FlamaException, match='separate process'):
         IsolatedCall(_double, 1, timeout=1)
+
+
+def _way(name):
+    return {'crash': (_die,), 'slow': (_spin,), 'good': (_double, 21),
+            'wrong': (_raise, InvalidInput('wrong'))}[name.rstrip('123')]
+
+
+def _first(*names, timeout=30, **options):
+    given = []
+
+    def start(failed):
+        given.append(failed)
+        return IsolatedCall(*_way(names[len(given) - 1]), timeout=timeout)
+    return given, lambda: first_result(names, start, **options)[1]
+
+
+@posix
+def test_the_next_way_is_tried_after_a_crash():
+    given, run = _first('crash', 'good')
+    assert run() == 42
+    assert given[0] == () and given[1][0][0] == 'crash' and 'SIGKILL' in given[1][0][1]
+
+
+@posix
+def test_the_first_error_is_raised_when_no_way_works():
+    with pytest.raises(OperationCrashed, match='SIGKILL'):
+        _first('crash1', 'crash2')[1]()
+
+
+def test_an_error_of_the_call_is_not_retried():
+    given, run = _first('wrong', 'good')
+    with pytest.raises(InvalidInput):
+        run()
+    assert len(given) == 1
+
+
+def test_the_second_way_starts_when_the_first_is_slow():
+    given, run = _first('slow', 'good', second_after=0.2)
+    assert run() == 42
+    assert given[1] == (('slow', 'no result after 0.2 s'),)
+    given, run = _first('good', 'slow', second_after=20)
+    assert run() == 42 and len(given) == 1
+
+
+def test_the_deadline_ends_every_way():
+    start = time.monotonic()
+    with pytest.raises(OperationTimeout, match='within 0.5 seconds'):
+        _first('slow1', 'slow2', 'good', timeout=0.5, second_after=0.2)[1]()
+    assert time.monotonic() - start < 5

@@ -1,5 +1,6 @@
 import inspect
 import logging
+from collections.abc import Collection
 from importlib import import_module
 from importlib.metadata import EntryPoint, entry_points as metadata_entry_points
 from pkgutil import iter_modules
@@ -288,7 +289,7 @@ class DiscoverMetamodels:
                    and (plugin.variability_model is Configuration) == configuration]
         return read_file(file, readers)
 
-    def plan_operation(
+    def plan_operation(  # noqa: PLR0913 — as planner.plan
         self,
         operation_name: str,
         model: VariabilityModel,
@@ -296,6 +297,7 @@ class DiscoverMetamodels:
         model_level: Optional[LanguageLevel] = None,
         available_models: Iterable[str] = (),
         inputs: Optional[Mapping[str, Any]] = None,
+        exclude: Collection[str] = (),
     ) -> Plan:
         """Which backend the query planner chooses to run a facade operation
         (``'core_features'``) on ``model``. ``model_level`` is the model's language level, for a
@@ -313,6 +315,7 @@ class DiscoverMetamodels:
             artifact_available=lambda extension: self._is_cached(model, extension),
             available_models=available_models,
             inputs=inputs,
+            exclude=exclude,
         )
 
     def _is_cached(self, model: VariabilityModel, extension: str) -> bool:

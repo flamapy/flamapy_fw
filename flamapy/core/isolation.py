@@ -31,6 +31,11 @@ _POLL_SECONDS = 0.05  # how often a cancellation and the deadline are looked at
 _MEMORY_SECONDS = 0.25  # how often the memory is measured
 _MIB = 1024 * 1024
 
+# The names of the ways to do something that failed already, with the reason of each.
+Failures = tuple[tuple[str, str], ...]
+# The errors of the way it was done, and not of what was asked: another way may work.
+_WORTH_ANOTHER_WAY = (MemoryLimitExceeded, OperationCrashed, MemoryError, RecursionError)
+
 
 def processes_available() -> bool:
     """Whether this platform can start processes: not in a browser."""
@@ -212,3 +217,43 @@ class IsolatedCall:
             self._process.kill()
         self._process.join()
         self._connection.close()
+
+
+def first_result(names: tuple[str, ...], start: Callable[[Failures], IsolatedCall], *,
+                 second_after: Optional[float] = None,
+                 cancel_event: Optional[threading.Event] = None) -> tuple[IsolatedCall, Any]:
+    """The first result among several ways to do the same, ``names``, tried in that order.
+
+    ``start`` begins the way that follows those it is given, which did not work. The next way
+    starts when one runs out of memory or crashes and, if no result has come in
+    ``second_after`` seconds, the second starts alongside the first. Any other error is about
+    what was asked and is raised, and so is the deadline of the calls. Returns the call and its
+    value; no process is left running.
+    """
+    failed: dict[str, str] = {}
+    running: dict[str, IsolatedCall] = {}
+    first_error: Optional[BaseException] = None
+    began = time.monotonic()
+    try:
+        while True:
+            pending = names[len(failed) + len(running):]
+            late = second_after is not None and time.monotonic() - began > second_after
+            if pending and (not running or (late and len(failed) + len(running) == 1)):
+                slow = dict.fromkeys(running, f'no result after {second_after} s')
+                running[pending[0]] = start(tuple({**failed, **slow}.items()))
+            elif not running:
+                raise first_error or OperationCrashed('There is nothing to run.')
+            if cancel_event is not None and cancel_event.is_set():
+                raise OperationTimeout('The operation was cancelled.')
+            for name, call in list(running.items()):
+                try:
+                    if call.poll(_POLL_SECONDS / len(running)):
+                        return call, call.result()
+                except _WORTH_ANOTHER_WAY as error:
+                    call.kill()
+                    del running[name]
+                    failed[name] = f'{type(error).__name__}: {error}'
+                    first_error = first_error or error
+    finally:
+        for call in running.values():
+            call.kill()

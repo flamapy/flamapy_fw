@@ -14,6 +14,7 @@ wants one has to name its backend.
 An operation's ``default_backend`` plays no part: the estimates alone decide.
 """
 from collections import deque
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping, Optional
 
@@ -174,6 +175,7 @@ def plan(  # noqa: PLR0913 — keyword-only planning inputs are the documented A
     available_models: Iterable[str] = (),
     policy: PlannerPolicy = DEFAULT_POLICY,
     inputs: Optional[Mapping[str, Any]] = None,
+    exclude: Collection[str] = (),
 ) -> Plan:
     """Choose the plugin/backend to run ``operation_name`` on a model.
 
@@ -184,6 +186,7 @@ def plan(  # noqa: PLR0913 — keyword-only planning inputs are the documented A
     ``artifact_available`` tells which ones are cached on disk. Approximate implementations
     (``exact=False`` in the manifest) are never chosen. ``inputs``, the arguments of the call,
     discard the implementations that cannot take them (:meth:`Operation.unsupported_input`).
+    ``exclude`` has the names of the plugins not to choose, e.g. because they already failed.
 
     Raises :class:`NoCompatibleBackendError` when no installed plugin both implements the
     operation and supports the model's language level / scale.
@@ -195,7 +198,7 @@ def plan(  # noqa: PLR0913 — keyword-only planning inputs are the documented A
     scored: list[tuple[bool, int, float, str, Plan]] = []
     rejected: list[str] = []
     for plugin in plugins:
-        if not _implements(plugin, operation_name):
+        if plugin.name in exclude or not _implements(plugin, operation_name):
             continue
         manifest = plugin.manifest
         extension = _plugin_extension(plugin, source_extension)
