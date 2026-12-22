@@ -16,7 +16,6 @@ from .satisfiable_configuration import SatisfiableConfiguration  # pylint: disab
 from .variability import Variability  # pylint: disable=cyclic-import
 from .sampling import Sampling  # pylint: disable=cyclic-import
 from .atomic_sets import AtomicSets  # pylint: disable=cyclic-import
-from .metrics_operation import Metrics  # pylint: disable=cyclic-import
 from .attribute_optimization import (  # pylint: disable=cyclic-import
     AttributeOptimization,
     OptimizationGoal,
@@ -41,7 +40,6 @@ __all__ = [
     "FalseOptionalFeatures",
     "Filter",
     "Input",
-    "Metrics",
     "Operation",
     "OperationDescriptor",
     "OperationResult",
