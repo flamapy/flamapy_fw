@@ -4,6 +4,7 @@ from flamapy.core.models.ast import (
     AST,
     ASTOperation,
     Node,
+    NodeType,
     convert_into_cnf,
     simplify_formula,
     tseytin_cnf,
@@ -175,3 +176,24 @@ def test_pretty_str_with_term_formatter():
     quote = lambda node: f'"{node.data}"' if ' ' in str(node.data) else str(node.data)  # noqa: E731
     ast = AST(Node(ASTOperation.AND, Node('5 MP'), Node(ASTOperation.SUM, Node('Price'), Node('x'))))
     assert ast.pretty_str({ASTOperation.AND: '&', ASTOperation.SUM: 'sum'}, quote) == '"5 MP" & sum(Price, x)'
+
+
+def test_the_nodes_go_from_left_to_right_and_into_every_operator():
+    # !(A) & floor(N) > sum(Price, B)
+    comparison = Node(ASTOperation.GREATER, Node(ASTOperation.FLOOR, Node("N")),
+                      Node(ASTOperation.SUM, Node("Price"), Node("B")))
+    ast = AST(Node(ASTOperation.AND, Node(ASTOperation.NOT, Node("A")), comparison))
+    assert ast.get_operators() == [
+        ASTOperation.AND, ASTOperation.NOT, ASTOperation.GREATER, ASTOperation.FLOOR,
+        ASTOperation.SUM]
+    assert ast.get_operands() == ["A", "N", "Price", "B"]
+    assert [node.data for node in ast.get_feature_nodes()] == ["A", "N", "B"]
+
+
+def test_the_literals_do_not_name_a_feature():
+    untyped = AST(Node(ASTOperation.EQUALS, Node("S"), Node("'text'")))
+    typed = AST(Node(ASTOperation.EQUALS, Node("S", node_type=NodeType.FEATURE),
+                     Node("text", node_type=NodeType.LITERAL)))
+    number = AST(Node(ASTOperation.GREATER, Node("S"), Node(3)))
+    for ast in (untyped, typed, number):
+        assert [node.data for node in ast.get_feature_nodes()] == ["S"]

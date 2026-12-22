@@ -123,6 +123,16 @@ class Node:
             return self.node_type == NodeType.LITERAL
         return isinstance(self.data, (int, float))
 
+    def names_a_feature(self) -> bool:
+        """Whether this term is a name and not a literal.
+
+        The nodes of the readers that do not set the node_type are told apart by their data: a
+        string literal is written between single quotes.
+        """
+        if self.node_type is not None:
+            return self.is_feature()
+        return isinstance(self.data, str) and not self.data.startswith("'")
+
     def __str__(self) -> str:
         data = self.data.value if self.is_op() else str(self.data)
         if self.left and self.right:
@@ -239,35 +249,37 @@ class AST:
             return tseytin_cnf(self)
         return get_clauses(self.to_cnf()), []
 
-    def get_operators(self) -> list[ASTOperation]:
-        operators = []
+    def get_nodes(self) -> list[Node]:
+        """Every node of the expression, from left to right, each one before its operands.
+
+        Use it instead of walking the tree by hand: it goes into every kind of operator.
+        """
+        nodes = []
         stack = [self.root]
         while stack:
             node = stack.pop()
             if node is not None:
-                if node.is_op():
-                    operators.append(node.data)
-                if node.is_unary_op():
-                    stack.append(node.left)
-                elif node.is_binary_op():
-                    stack.append(node.right)
-                    stack.append(node.left)
-        return operators
+                nodes.append(node)
+                stack += [node.right, node.left]
+        return nodes
+
+    def get_feature_nodes(self) -> list[Node]:
+        """The terms that name a feature or a ``Feature.attribute``.
+
+        Neither the literals nor the attribute name of ``sum`` and ``avg`` are included: in
+        ``sum(Price, B)`` only ``B`` is a feature.
+        """
+        nodes = self.get_nodes()
+        attribute_names = {id(node.left) for node in nodes
+                           if node.data in (ASTOperation.SUM, ASTOperation.AVG)}
+        return [node for node in nodes
+                if node.names_a_feature() and id(node) not in attribute_names]
+
+    def get_operators(self) -> list[ASTOperation]:
+        return [node.data for node in self.get_nodes() if node.is_op()]
 
     def get_operands(self) -> list[Any]:
-        operands = []
-        stack = [self.root]
-        while stack:
-            node = stack.pop()
-            if node is not None:
-                if node.is_term():
-                    operands.append(node.data)
-                elif node.is_unary_op():
-                    stack.append(node.left)
-                elif node.is_binary_op():
-                    stack.append(node.right)
-                    stack.append(node.left)
-        return operands
+        return [node.data for node in self.get_nodes() if node.is_term()]
 
     def __str__(self) -> str:
         return str(self.root)
