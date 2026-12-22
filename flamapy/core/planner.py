@@ -9,6 +9,8 @@ the caller already holds or has cached as an artifact) plus the operation's cost
 size. Estimates that reach the calibration's time limit (``ESTIMATE_CAP``) mean "may not
 finish" and are equal for the ranking: the manifests' failure shares order them. Plugins whose
 manifest declares no ``calibration`` are ranked after the calibrated ones.
+An approximate implementation (only a candidate with ``allow_approximate``) must also be estimated
+to save at least ``APPROXIMATE_MIN_SAVING`` over the exact ones.
 An operation's ``default_backend`` plays no part: the estimates alone decide.
 """
 from collections import deque
@@ -26,12 +28,16 @@ CHAIN_STEP_WEIGHT = 100
 # The time limit of the calibration runs: an estimate that reaches it stands for "did not finish
 # in time", so the candidates there are ordered by their failure share.
 ESTIMATE_CAP = 300_000
+# What an approximate implementation has to save to be preferred to an exact one: on small models
+# both take milliseconds, and the exact answer is worth them.
+APPROXIMATE_MIN_SAVING = 1_000
 
 
 @dataclass(frozen=True)
 class PlannerPolicy:
     chain_step_weight: int = CHAIN_STEP_WEIGHT
     estimate_cap: int = ESTIMATE_CAP
+    approximate_min_saving: int = APPROXIMATE_MIN_SAVING
 
 
 DEFAULT_POLICY = PlannerPolicy()
@@ -206,8 +212,10 @@ def plan(  # noqa: PLR0913 — keyword-only planning inputs are the documented A
                        policy=policy)
         operation_cost = capability.cost_at(n_features)
         estimate = route.cost + operation_cost
-        capped = estimate >= policy.estimate_cap
-        score = min(estimate, policy.estimate_cap)
+        # Before the cap: when the exact ones may not finish either, the failure share decides.
+        penalty = 0 if capability.exact else policy.approximate_min_saving
+        score = min(estimate + penalty, policy.estimate_cap)
+        capped = score >= policy.estimate_cap
         failure = 1 - route.finished * (1 - capability.failure_at(n_features)) if capped else 0.0
         reasons = [f'estimated {estimate} ms (transformation {route.cost}, '
                    f'operation {operation_cost})', *route.reasons]
