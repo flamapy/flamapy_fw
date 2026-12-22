@@ -4,7 +4,7 @@ from typing import Any
 import pathlib
 
 from flamapy.core.transformations.text_to_model import TextToModel
-from flamapy.core.exceptions import ConfigurationNotFound
+from flamapy.core.exceptions import ConfigurationNotFound, ParsingException
 
 from flamapy.metamodels.configuration_metamodel.models.configuration import Configuration
 
@@ -39,13 +39,19 @@ class ConfigurationBasicReader(TextToModel):
         elif path.is_dir():
             return self.get_configuration_from_directory(path)
         else:
-            raise ConfigurationNotFound
+            raise ConfigurationNotFound(f'Configuration not found: {self._path}')
 
     def get_configuration_from_csv(self, path: pathlib.Path) -> Configuration:
         elements = {}
         with open(path, 'r', encoding='utf-8') as csvfile:
-            csv_reader = list(csv.reader(csvfile))
+            csv_reader = csv.reader(csvfile)
             for row in csv_reader:
+                if not row:  # a blank line
+                    continue
+                if len(row) < 2:
+                    raise ParsingException(
+                        f"{path.name}, line {csv_reader.line_num}: expected 'element,value' "
+                        f"but found '{row[0]}'")
                 element = row[0]
                 value = convert(row[1])
                 elements[element] = value

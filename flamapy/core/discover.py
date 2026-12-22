@@ -7,17 +7,15 @@ from types import ModuleType
 from typing import Any, Iterable, Optional, Protocol, Type, runtime_checkable, cast
 
 from flamapy.core.exceptions import OperationNotFound
-from flamapy.core.exceptions import TransformationNotFound
 from flamapy.core.exceptions import ConfigurationNotFound
 from flamapy.core.models import VariabilityModel
 from flamapy.core.operations import Operation
 from flamapy.core.operations.descriptor import OperationDescriptor, collect_descriptors
 from flamapy.core.planner import shortest_chains
-from flamapy.core.plugins import Operations, Plugin, Plugins
+from flamapy.core.plugins import Operations, Plugin, Plugins, read_file
 from flamapy.core.transformations import Transformation
 from flamapy.core.transformations.text_to_model import TextToModel
 from flamapy.core.transformations.model_to_model import ModelToModel
-from flamapy.core.utils import filename_matches_extension
 from flamapy.metamodels.configuration_metamodel.models.configuration import Configuration
 
 
@@ -222,7 +220,7 @@ class DiscoverMetamodels:
         is_full: Optional[bool] = False,
     ) -> Any:
         if operation_name not in self.get_name_operations():
-            raise OperationNotFound()
+            raise OperationNotFound(f"No installed plugin has the operation '{operation_name}'.")
         vm_temp = vm_orig
         if plugin_name is not None:
             plugin = self.plugins.get_plugin_by_name(plugin_name)
@@ -237,7 +235,8 @@ class DiscoverMetamodels:
         operation = plugin.get_operation(operation_name)
         if isinstance(operation, OperationWithConfiguration):
             if configuration_file is None:
-                raise ConfigurationNotFound()
+                raise ConfigurationNotFound(
+                    f"The operation '{operation_name}' needs a configuration_file.")
             configuration = self.__transform_to_model_from_file(configuration_file)
             configuration = cast(Configuration, configuration)
             is_full_value = is_full if is_full is not None else False
@@ -258,7 +257,7 @@ class DiscoverMetamodels:
         is_full: Optional[bool] = False,
     ) -> Any:
         if operation_name not in self.get_name_operations():
-            raise OperationNotFound()
+            raise OperationNotFound(f"No installed plugin has the operation '{operation_name}'.")
 
         if plugin_name is not None:
             plugin = self.plugins.get_plugin_by_name(plugin_name)
@@ -273,7 +272,8 @@ class DiscoverMetamodels:
         operation = plugin.get_operation(operation_name)
         if isinstance(operation, OperationWithConfiguration):
             if configuration_file is None:
-                raise ConfigurationNotFound()
+                raise ConfigurationNotFound(
+                    f"The operation '{operation_name}' needs a configuration_file.")
             configuration = self.__transform_to_model_from_file(configuration_file)
             configuration = cast(Configuration, configuration)
             is_full_value = is_full if is_full is not None else False
@@ -284,18 +284,7 @@ class DiscoverMetamodels:
         return operation.get_result()
 
     def __transform_to_model_from_file(self, file: str) -> VariabilityModel:
-        t2m_transformations = self.get_transformations_t2m()
-        # Prefer the most specific matching extension (e.g. 'uvl.json' over 'json').
-        candidates = [
-            t2m
-            for t2m in t2m_transformations
-            if filename_matches_extension(file, t2m.get_source_extension())
-        ]
-        if not candidates:
-            raise TransformationNotFound()
-        t2m = max(candidates, key=lambda t: len(t.get_source_extension()))
-
-        return t2m(file).transform()
+        return read_file(file, self.get_transformations_t2m())
 
     def _route_to_operation(
         self, plugin: Plugin, model: VariabilityModel, operation_name: str

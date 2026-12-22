@@ -1,5 +1,7 @@
-from typing import Any, Iterator
+from difflib import get_close_matches
+from typing import Any, Collection, Iterator
 
+from flamapy.core.exceptions import FlamaException
 from flamapy.core.models import VariabilityModel
 
 
@@ -62,6 +64,22 @@ class Configuration(VariabilityModel):
         return element in self.elements and (not isinstance(self.elements[element], bool) or 
                                              self.elements[element])
     
+    def check_elements(self, known: Collection[Any]) -> None:
+        """Raise a FlamaException naming the elements that are not in ``known`` (the features
+        of a model), with the closest known name of each."""
+        max_shown = 10
+        unknown = [element for element in self.elements if element not in known]
+        if not unknown:
+            return
+        names = [str(name) for name in known]
+        shown = []
+        for element in unknown[:max_shown]:
+            close = get_close_matches(str(element), names, n=1)
+            shown.append(f"{element} (did you mean '{close[0]}'?)" if close else str(element))
+        raise FlamaException(
+            f"The configuration contains features that are not in the model: {', '.join(shown)}"
+            f"{', ...' if len(unknown) > max_shown else ''}")
+
     def get_value(self, element: Any) -> Any:
         return self.elements[element]
 

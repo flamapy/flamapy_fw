@@ -2,8 +2,8 @@ class FlamaException(Exception):
     pass
 
 
-class ParsingException(Exception):
-    pass
+class ParsingException(FlamaException):
+    """A model or configuration file could not be read."""
 
 
 class PluginNotFound(FlamaException):

@@ -40,7 +40,7 @@ class UVLSJSONReader(TextToModel):
         elif path.is_dir():
             return self.get_configuration_from_directory(path)
         else:
-            raise ConfigurationNotFound
+            raise ConfigurationNotFound(f'Configuration not found: {self._path}')
 
     def get_configuration_from_json(self, path: pathlib.Path) -> Configuration:
         """Reads a JSON file and returns a Configuration object."""

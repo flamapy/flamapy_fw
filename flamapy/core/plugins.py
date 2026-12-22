@@ -1,12 +1,15 @@
 import logging
+import os
 from collections import UserList
 from importlib.metadata import PackageNotFoundError, version as metadata_version
 from types import ModuleType
-from typing import Any, Callable, Type, cast
+from typing import Any, Callable, Iterable, Type, cast
 
 from flamapy.core import cache
 from flamapy.core.exceptions import (
+    FlamaException,
     OperationNotFound,
+    ParsingException,
     PluginNotFound,
     TransformationNotFound,
 )
@@ -21,6 +24,34 @@ from flamapy.core.transformations import (
     ModelToModel,
 )
 from flamapy.core.utils import filename_matches_extension
+
+
+def read_file(path: str, readers: Iterable[Type[TextToModel]]) -> VariabilityModel:
+    """Read ``path`` with the reader whose extension matches it, the most specific one if
+    several do (e.g. 'uvl.json' over 'json').
+
+    Whatever a reader fails with on a malformed file (a JSON or XML error, a missing key)
+    is raised as a ParsingException that names the file. Errors of the file system, such as
+    FileNotFoundError, are left as they are.
+    """
+    readers = list(readers)
+    name = os.path.basename(path)  # not the folder: the message may reach a remote client
+    matching = [reader for reader in readers
+                if filename_matches_extension(path, reader.get_source_extension())]
+    if not matching:
+        extensions = sorted({reader.get_source_extension() for reader in readers})
+        raise TransformationNotFound(
+            f"No installed reader for '{name}': the known extensions are "
+            f"{', '.join(extensions) or 'none'}")
+    reader = max(matching, key=lambda candidate: len(candidate.get_source_extension()))
+    try:
+        return reader(path).transform()
+    except (FlamaException, OSError):
+        raise
+    except Exception as exc:
+        raise ParsingException(
+            f"'{name}' is not a valid {reader.get_source_extension()} file "
+            f"({type(exc).__name__}: {exc})") from exc
 
 
 class Transformations(UserList[Type[Transformation]]):
@@ -57,7 +88,7 @@ class Plugin:
         candidates = filter(filter_transformation, self.transformations)
         transformation = next(candidates, None)
         if not transformation:
-            raise TransformationNotFound
+            raise TransformationNotFound(f"The '{self.name}' plugin has no such transformation.")
         return transformation
 
     def append_operation(self, operation: Type[Operation]) -> None:
@@ -74,18 +105,9 @@ class Plugin:
         return operation.execute(model=src)
 
     def use_transformation_t2m(self, src: str) -> VariabilityModel:
-        # Prefer the most specific matching extension (e.g. 'uvl.json' over 'json').
-        candidates = [
-            transformation
-            for transformation in self.transformations
-            if issubclass(transformation, TextToModel)
-            and filename_matches_extension(src, transformation.get_source_extension())
-        ]
-        if not candidates:
-            raise TransformationNotFound
-        transformation = max(candidates, key=lambda t: len(t.get_source_extension()))
-        result = transformation(src)
-        return result.transform()
+        candidates = [transformation for transformation in self.transformations
+                      if issubclass(transformation, TextToModel)]
+        return read_file(src, candidates)
 
     def use_transformation_m2t(self, src: VariabilityModel, dst: str) -> str:
         # Prefer the most specific matching extension (e.g. 'uvl.json' over 'json').
@@ -96,7 +118,11 @@ class Plugin:
             and filename_matches_extension(dst, transformation.get_destination_extension())
         ]
         if not candidates:
-            raise TransformationNotFound
+            extensions = sorted({t.get_destination_extension() for t in self.transformations
+                                 if issubclass(t, ModelToText)})
+            raise TransformationNotFound(
+                f"The '{self.name}' plugin cannot write '{dst}': it writes "
+                f"{', '.join(extensions) or 'no text format'}")
         transformation = max(candidates, key=lambda t: len(t.get_destination_extension()))
         result = transformation(path=dst, source_model=src)
         return result.transform()
@@ -185,12 +211,15 @@ class Plugin:
 class Plugins(UserList[Plugin]):
     data: list[Plugin]
 
-    def __get_plugin_by_filter(self, plugin_filter: Callable[[Plugin], bool]) -> Plugin:
+    def __get_plugin_by_filter(self, plugin_filter: Callable[[Plugin], bool],
+                               wanted: str) -> Plugin:
         candidates = filter(plugin_filter, self.data)
         try:
             plugin = next(candidates)
         except StopIteration:
-            raise PluginNotFound from StopIteration
+            raise PluginNotFound(
+                f"No installed plugin {wanted}: the installed ones are "
+                f"{', '.join(self.get_plugin_names()) or 'none'}") from None
         return plugin
 
     def get_plugin_by_name(self, name: str) -> Plugin:
@@ -198,7 +227,7 @@ class Plugins(UserList[Plugin]):
             # The module-derived name is accepted as an alias through 3.x.
             return name in (plugin.name, plugin.module_name)
 
-        return self.__get_plugin_by_filter(plugin_filter)
+        return self.__get_plugin_by_filter(plugin_filter, f"is called '{name}'")
 
     def get_plugin_by_variability_model(self, variability_model: VariabilityModel) -> Plugin:
         # Prefer the plugin whose model class matches exactly: model classes may subclass
@@ -211,16 +240,17 @@ class Plugins(UserList[Plugin]):
             return isinstance(variability_model, plugin.variability_model)  # type: ignore
             # TODO: Check if this error can be ignored
 
+        wanted = f"handles {type(variability_model).__name__} models"
         try:
-            return self.__get_plugin_by_filter(exact_filter)
+            return self.__get_plugin_by_filter(exact_filter, wanted)
         except PluginNotFound:
-            return self.__get_plugin_by_filter(subclass_filter)
+            return self.__get_plugin_by_filter(subclass_filter, wanted)
 
     def get_plugin_by_extension(self, extension: str) -> Plugin:
         def plugin_filter(plugin: Plugin) -> bool:
             return extension == plugin.get_extension()
 
-        return self.__get_plugin_by_filter(plugin_filter)
+        return self.__get_plugin_by_filter(plugin_filter, f"handles '{extension}' models")
 
     def get_plugin_names(self) -> list[str]:
         return [plugin.name for plugin in self.data]
