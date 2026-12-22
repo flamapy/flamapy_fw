@@ -2,6 +2,7 @@ from abc import abstractmethod
 from enum import Enum
 from typing import Any
 
+from flamapy.core.exceptions import FlamaException
 from flamapy.core.operations import Operation
 from flamapy.core.operations.descriptor import OperationDescriptor, Input
 
@@ -10,17 +11,28 @@ class OptimizationGoal(Enum):
     MAXIMIZE = 'Maximize'
     MINIMIZE = 'Minimize'
 
+    @classmethod
+    def parse(cls, goal: Any) -> 'OptimizationGoal':
+        """The goal as given by a user: an OptimizationGoal, or 'minimize'/'maximize'
+        ('min'/'max') in any case. Anything else is an error, not a default goal."""
+        if isinstance(goal, cls):
+            return goal
+        goals = {'min': cls.MINIMIZE, 'minimize': cls.MINIMIZE,
+                 'max': cls.MAXIMIZE, 'maximize': cls.MAXIMIZE}
+        try:
+            return goals[str(goal).strip().lower()]
+        except KeyError:
+            raise FlamaException(
+                f"Unknown optimization goal {goal!r}: use 'Minimize' or 'Maximize'") from None
+
 
 def _attribute_optimization_inputs(operation: Any, facade: Any, kwargs: dict[str, Any]) -> None:
     objectives = kwargs['objectives']
     if isinstance(objectives, str):
         attributes = {objectives: OptimizationGoal.MINIMIZE}
     else:
-        attributes = {
-            name: (OptimizationGoal.MINIMIZE if str(goal).lower().startswith('min')
-                   else OptimizationGoal.MAXIMIZE)
-            for name, goal in dict(objectives).items()
-        }
+        attributes = {name: OptimizationGoal.parse(goal)
+                      for name, goal in dict(objectives).items()}
     operation.set_attributes(attributes)
 
 
