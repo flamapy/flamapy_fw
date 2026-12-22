@@ -9,8 +9,8 @@ the caller already holds or has cached as an artifact) plus the operation's cost
 size. Estimates that reach the calibration's time limit (``ESTIMATE_CAP``) mean "may not
 finish" and are equal for the ranking: the manifests' failure shares order them. Plugins whose
 manifest declares no ``calibration`` are ranked after the calibrated ones.
-An approximate implementation (only a candidate with ``allow_approximate``) must also be estimated
-to save at least ``APPROXIMATE_MIN_SAVING`` over the exact ones.
+Approximate implementations (``exact=False`` in the manifest) are never candidates: a caller who
+wants one has to name its backend.
 An operation's ``default_backend`` plays no part: the estimates alone decide.
 """
 from collections import deque
@@ -28,16 +28,12 @@ CHAIN_STEP_WEIGHT = 100
 # The time limit of the calibration runs: an estimate that reaches it stands for "did not finish
 # in time", so the candidates there are ordered by their failure share.
 ESTIMATE_CAP = 300_000
-# What an approximate implementation has to save to be preferred to an exact one: on small models
-# both take milliseconds, and the exact answer is worth them.
-APPROXIMATE_MIN_SAVING = 1_000
 
 
 @dataclass(frozen=True)
 class PlannerPolicy:
     chain_step_weight: int = CHAIN_STEP_WEIGHT
     estimate_cap: int = ESTIMATE_CAP
-    approximate_min_saving: int = APPROXIMATE_MIN_SAVING
 
 
 DEFAULT_POLICY = PlannerPolicy()
@@ -145,7 +141,6 @@ def _rejection(  # noqa: PLR0913 — one check per manifest field
     chains: dict[str, tuple[tuple[str, str], ...]],
     model_level: LanguageLevel,
     n_features: int,
-    allow_approximate: bool,
 ) -> Optional[str]:
     """Why a plugin cannot run the operation on this model, or None when it can."""
     if not manifest.available:
@@ -156,8 +151,8 @@ def _rejection(  # noqa: PLR0913 — one check per manifest field
         return f'supports {manifest.supported_level}, model is {model_level}'
     if capability.max_features is not None and n_features > capability.max_features:
         return f'model has {n_features} features, declared limit is {capability.max_features}'
-    if not capability.exact and not allow_approximate:
-        return 'approximate (pass allow_approximate=True)'
+    if not capability.exact:
+        return 'approximate, never chosen automatically (name the backend to use it)'
     return None
 
 
@@ -172,7 +167,6 @@ def plan(  # noqa: PLR0913 — keyword-only planning inputs are the documented A
     m2m_edges: Iterable[tuple[str, str]],
     artifact_available: Callable[[str], bool] = lambda extension: False,
     available_models: Iterable[str] = (),
-    allow_approximate: bool = False,
     policy: PlannerPolicy = DEFAULT_POLICY,
 ) -> Plan:
     """Choose the plugin/backend to run ``operation_name`` on a model.
@@ -182,7 +176,7 @@ def plan(  # noqa: PLR0913 — keyword-only planning inputs are the documented A
     own extension (normally ``fm``). ``available_models`` are the extensions of the backend
     models the caller already holds (their transformation costs nothing more), and
     ``artifact_available`` tells which ones are cached on disk. Approximate implementations
-    (``exact=False`` in the manifest) are only candidates with ``allow_approximate``.
+    (``exact=False`` in the manifest) are never chosen.
 
     Raises :class:`NoCompatibleBackendError` when no installed plugin both implements the
     operation and supports the model's language level / scale.
@@ -200,8 +194,7 @@ def plan(  # noqa: PLR0913 — keyword-only planning inputs are the documented A
         extension = _plugin_extension(plugin, source_extension)
         capability = manifest.capability(operation_name)
         reason = _rejection(manifest, capability=capability, extension=extension, chains=chains,
-                            model_level=model_level, n_features=n_features,
-                            allow_approximate=allow_approximate)
+                            model_level=model_level, n_features=n_features)
         if reason is not None:
             rejected.append(f'{manifest.name}: {reason}')
             continue
@@ -212,9 +205,7 @@ def plan(  # noqa: PLR0913 — keyword-only planning inputs are the documented A
                        policy=policy)
         operation_cost = capability.cost_at(n_features)
         estimate = route.cost + operation_cost
-        # Before the cap: when the exact ones may not finish either, the failure share decides.
-        penalty = 0 if capability.exact else policy.approximate_min_saving
-        score = min(estimate + penalty, policy.estimate_cap)
+        score = min(estimate, policy.estimate_cap)
         capped = score >= policy.estimate_cap
         failure = 1 - route.finished * (1 - capability.failure_at(n_features)) if capped else 0.0
         reasons = [f'estimated {estimate} ms (transformation {route.cost}, '
@@ -222,8 +213,6 @@ def plan(  # noqa: PLR0913 — keyword-only planning inputs are the documented A
         if capped:
             reasons.append(f'may not finish ({failure:.0%} of the calibration models of this size '
                            'did not)' if failure else 'may not finish')
-        if not capability.exact:
-            reasons.append('approximate')
         uncalibrated = manifest.calibration is None
         if uncalibrated:
             reasons.append('uncalibrated estimate, ranked after calibrated plugins')

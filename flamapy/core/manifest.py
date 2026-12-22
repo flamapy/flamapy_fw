@@ -24,7 +24,7 @@ to order candidates whose estimates reach that limit.
 A manifest names the run its costs come from in ``calibration``; the planner ranks manifests
 without one (including the synthesized default) after every calibrated candidate, so an
 unmeasured number never looks cheaper than a measured one. ``exact=False`` capabilities are
-only chosen with ``allow_approximate``.
+never chosen by the planner: the caller has to name the backend.
 """
 from dataclasses import dataclass, field, replace
 from typing import Optional

@@ -183,44 +183,18 @@ def test_the_descriptor_default_backend_gets_no_preference():
     assert _plan(plugins).plugin_name == 'bdd'
 
 
-def test_approximate_implementations_need_permission():
+def test_approximate_implementations_are_never_chosen():
     approx = PluginManifest(name='sharpsat', extension='sharpsat', supported_level=BOOLEAN,
                             transformation_cost=0,
                             operations={'satisfiable': OperationCapability(exact=False, cost=1)})
     exact = PluginManifest(name='bdd', extension='bdd', supported_level=BOOLEAN,
                            transformation_cost=0,
-                           operations={'satisfiable': OperationCapability(cost=5000)})
-    plugins = [_manifest_plugin('sharpsat', 'sharpsat', approx), _manifest_plugin('bdd', 'bdd', exact)]
-    assert _plan(plugins).plugin_name == 'bdd'
-    allowed = _plan(plugins, allow_approximate=True)
-    assert allowed.plugin_name == 'sharpsat' and 'approximate' in allowed.rationale
-    with pytest.raises(NoCompatibleBackendError, match='allow_approximate'):
-        _plan([_manifest_plugin('sharpsat', 'sharpsat', approx)])
-
-
-def _approximate_and_exact(approximate_cost, exact_cost, *, failure=0.0):
-    approx = PluginManifest(name='sharpsat', extension='sharpsat', supported_level=BOOLEAN,
-                            transformation_cost=0, operations={'satisfiable': OperationCapability(
-                                exact=False, cost=approximate_cost,
-                                failure_curve=((1000, 0.2),))})
-    exact = PluginManifest(name='bdd', extension='bdd', supported_level=BOOLEAN,
-                           transformation_cost=0, operations={'satisfiable': OperationCapability(
-                               cost=exact_cost, failure_curve=((1000, failure),))})
-    return [_manifest_plugin('sharpsat', 'sharpsat', approx),
-            _manifest_plugin('bdd', 'bdd', exact)]
-
-
-def test_an_approximate_implementation_must_save_a_second():
-    def chosen(*costs, **options):
-        return _plan(_approximate_and_exact(*costs, **options),
-                     allow_approximate=True).plugin_name
-    assert chosen(1, 900) == 'bdd'
-    assert chosen(1, 1100) == 'sharpsat'
-    # The exact one may not finish: the approximate one wins below the cap, and at the cap when
-    # it fails less often.
-    assert chosen(10_000, 300_000) == 'sharpsat'
-    assert chosen(300_000, 300_000, failure=0.9) == 'sharpsat'
-    assert chosen(300_000, 300_000, failure=0.1) == 'bdd'
+                           operations={'satisfiable': OperationCapability(cost=300_000)})
+    approximate = _manifest_plugin('sharpsat', 'sharpsat', approx)
+    result = _plan([approximate, _manifest_plugin('bdd', 'bdd', exact)])
+    assert result.plugin_name == 'bdd' and result.alternatives == ()
+    with pytest.raises(NoCompatibleBackendError, match='name the backend'):
+        _plan([approximate])
 
 
 def test_unavailable_plugin_is_rejected_with_its_reason():
