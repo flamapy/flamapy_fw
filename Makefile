@@ -34,10 +34,8 @@ start-cli:
 	hug -f flamapy/endpoint/diverso-lab.py -c
 
 dev:
-	python3.9 -m venv env
-	. ./env/bin/activate
-	pip install -e .[dev] $(shell echo "${PLUGIN_PATHS}" | sed "s/:/ /g")
-	PLUGIN_PATHS=${PLUGIN_PATHS} python3 configure_plugins.py
+	python3 -m venv env
+	./env/bin/python -m pip install -e ".[dev]"
 
 git-pull:
 	echo ${PLUGIN_PATHS} | awk -F: '{ for (i=1; i<=NF; i++) {cd $i;git pull}}'
