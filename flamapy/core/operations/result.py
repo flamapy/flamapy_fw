@@ -26,6 +26,13 @@ class OperationResult(Generic[T]):
     # Why the result is not exact, one reason each; empty exactly when ``exact`` is True.
     caveats: tuple[str, ...] = ()
 
+    def __bool__(self) -> bool:
+        """An envelope is neither true nor false: ``if fm.satisfiable():``, right in 2.x, would
+        hold for every model."""
+        raise TypeError(
+            f"The result of '{self.operation}' is an OperationResult, which is neither true nor "
+            f"false: use its .value (or compare it with None).")
+
     def unwrap(self) -> T:
         return self.value
 

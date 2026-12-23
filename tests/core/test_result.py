@@ -1,3 +1,5 @@
+import pytest
+
 from flamapy.core.execution import run_and_wrap
 from flamapy.core.models import VariabilityModel
 from flamapy.core.operations import Operation, OperationResult
@@ -74,3 +76,13 @@ class TestRunAndWrap:
                 return 'x'
 
         assert run_and_wrap(FakeOperation(), HashlessModel()).model_hash is None
+
+
+@pytest.mark.parametrize('value', [True, False, [], None])
+def test_an_envelope_is_neither_true_nor_false(value):
+    result = OperationResult(value=value, operation='satisfiable')
+    with pytest.raises(TypeError, match=r"'satisfiable' is an OperationResult.*\.value"):
+        if result:
+            pass
+    assert result is not None
+    assert result == OperationResult(value=value, operation='satisfiable')
