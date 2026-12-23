@@ -26,6 +26,7 @@ flamapy = "flamapy.commands:flamapy_cli"
 
 [project.entry-points."flamapy.plugins"]
 configuration = "flamapy.metamodels.configuration_metamodel"
+configuration_sample = "flamapy.metamodels.configuration_sample_metamodel"
 
 [project.urls]
 Homepage = "https://github.com/flamapy/core"
