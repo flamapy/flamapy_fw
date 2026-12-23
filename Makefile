@@ -41,4 +41,3 @@ git-pull:
 	echo ${PLUGIN_PATHS} | awk -F: '{ for (i=1; i<=NF; i++) {cd $i;git pull}}'
 clean:
 	rm -rf ./env
-	rm -rf ./flamapy/metamodels/
