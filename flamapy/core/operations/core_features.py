@@ -1,4 +1,5 @@
 from abc import abstractmethod
+from typing import Sequence
 
 from flamapy.core.operations import Operation
 from flamapy.core.operations.descriptor import OperationDescriptor
@@ -26,5 +27,5 @@ class CoreFeatures(Operation):
         pass
 
     @abstractmethod
-    def get_core_features(self) -> list[VariabilityElement]:
+    def get_core_features(self) -> Sequence[VariabilityElement]:
         pass
