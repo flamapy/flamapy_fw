@@ -12,7 +12,12 @@ class ModelToText(Transformation):
 
     @abstractmethod
     def __init__(self, path: str, source_model: VariabilityModel) -> None:
-        pass
+        """Prepare to write `source_model` to `path`.
+
+        `path` is the whole path of the file to write, absolute or relative to the current
+        directory, and with its extension: it is used as it is, and no extension is added. An
+        existing file is overwritten. Most writers also take None: they write no file, and
+        `transform()` only returns the text."""
 
     @abstractmethod
     def transform(self) -> str:
