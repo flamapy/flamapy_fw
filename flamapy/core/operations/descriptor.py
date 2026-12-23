@@ -35,6 +35,7 @@ class Input:
     required: bool = False
     setter: Optional[str] = None      # operation setter for the value, e.g. 'set_sample_size'
     kind: str = 'scalar'              # 'scalar' | 'configuration' | 'file' (CLI/REST marshalling)
+    keyword_only: bool = False        # after ``backend`` in the facade, given only by name
 
     def check(self, value: Any) -> None:
         """Raise InvalidInput when ``value`` cannot be this input. A type that is not one of
@@ -79,6 +80,15 @@ class OperationDescriptor:
     @property
     def needs_backend(self) -> bool:
         return self.default_backend is not None
+
+
+# Optional: an implementation without the setter is not used in the calls that give it.
+PARTIAL_CONFIGURATION = Input(
+    'partial_configuration_path', str, default=None, kind='configuration',
+    setter='set_partial_configuration', keyword_only=True)
+PARTIAL_CONFIGURATION_DOC = (
+    '\n\n``partial_configuration_path`` keeps only the configurations that include a partial one:\n'
+    'the path of a configuration file, a {feature: value} mapping or a Configuration.')
 
 
 def collect_descriptors(operations: Iterable[type]) -> dict[str, OperationDescriptor]:

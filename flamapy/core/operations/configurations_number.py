@@ -1,7 +1,11 @@
 from abc import abstractmethod
 
 from flamapy.core.operations import Operation
-from flamapy.core.operations.descriptor import OperationDescriptor
+from flamapy.core.operations.descriptor import (
+    PARTIAL_CONFIGURATION,
+    PARTIAL_CONFIGURATION_DOC,
+    OperationDescriptor,
+)
 
 
 class ConfigurationsNumber(Operation):
@@ -16,10 +20,12 @@ class ConfigurationsNumber(Operation):
             'optional flamapy extras, or "sharpsat" for\n'
             'a scalable approximate count via the optional flamapy-sharpsat plugin);\n'
             'defaults to bdd.'
+            + PARTIAL_CONFIGURATION_DOC
         ),
         returns='Union[None, int]',
         name='configurations_number', operation='ConfigurationsNumber', default_backend='bdd',
         selectable_backend=True,
+        inputs=(PARTIAL_CONFIGURATION,),
     )
 
     @abstractmethod

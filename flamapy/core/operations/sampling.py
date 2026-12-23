@@ -2,7 +2,12 @@ from abc import abstractmethod
 
 from flamapy.metamodels.configuration_metamodel.models.configuration import Configuration
 from flamapy.core.operations import Operation
-from flamapy.core.operations.descriptor import OperationDescriptor, Input
+from flamapy.core.operations.descriptor import (
+    PARTIAL_CONFIGURATION,
+    PARTIAL_CONFIGURATION_DOC,
+    Input,
+    OperationDescriptor,
+)
 
 
 class Sampling(Operation):
@@ -18,6 +23,7 @@ class Sampling(Operation):
             '``backend`` selects the analysis plugin; defaults to bdd. sat and bdd\n'
             'implement (deterministic/enumerating) sampling; "sharpsat" provides almost-\n'
             'uniform sampling via the optional flamapy-sharpsat plugin.'
+            + PARTIAL_CONFIGURATION_DOC
         ),
         returns='Union[None, List[Configuration]]',
         name='sampling', operation='Sampling', default_backend='bdd',
@@ -25,6 +31,7 @@ class Sampling(Operation):
         inputs=(
             Input('size', int, required=True, setter='set_sample_size'),
             Input('with_replacement', bool, default=False, setter='set_with_replacement'),
+            PARTIAL_CONFIGURATION,
         ),
     )
 
