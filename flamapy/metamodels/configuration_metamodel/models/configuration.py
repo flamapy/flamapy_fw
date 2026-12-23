@@ -1,5 +1,5 @@
 from difflib import get_close_matches
-from typing import Any, Collection, Iterator
+from typing import Any, Collection, Iterator, Mapping
 
 from flamapy.core.exceptions import FlamaException
 from flamapy.core.models import VariabilityModel
@@ -95,6 +95,18 @@ class Configuration(VariabilityModel):
                     "expected true or false")
             selected[element] = value is None or bool(value)
         return selected
+
+    def literals(self, variables: Mapping[Any, int]) -> list[int]:
+        """The decisions as integers for a solver: the variable of each selected element, and
+        the negated variable of each other one. The elements that a full configuration leaves
+        out are not selected.
+
+        ``variables`` has the variable of each known element. Raises as :meth:`selections`."""
+        decided = self.selections(variables)
+        if self.is_full:
+            decided = {**dict.fromkeys(variables, False), **decided}
+        return [variables[element] if selected else -variables[element]
+                for element, selected in decided.items()]
 
     def get_value(self, element: Any) -> Any:
         return self.elements[element]
