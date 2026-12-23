@@ -9,9 +9,12 @@ from flamapy.core.exceptions import ConfigurationNotFound, ParsingException
 from flamapy.metamodels.configuration_metamodel.models.configuration import Configuration
 
 
+N_COLUMNS = 2  # element, value
+
+
 class ConfigurationBasicReader(TextToModel):
     """Reads a configuration from a csvconf file and transforms it into a Configuration model.
-    
+
     The csvconf file should have two columns (separated by commas):
     - The first column contains the element names (e.g., features).
     - The second column contains the values for those elements.
@@ -48,7 +51,7 @@ class ConfigurationBasicReader(TextToModel):
             for row in csv_reader:
                 if not row:  # a blank line
                     continue
-                if len(row) < 2:
+                if len(row) < N_COLUMNS:
                     raise ParsingException(
                         f"{path.name}, line {csv_reader.line_num}: expected 'element,value' "
                         f"but found '{row[0]}'")
@@ -60,7 +63,7 @@ class ConfigurationBasicReader(TextToModel):
                         f"value {elements[element]}")
                 elements[element] = value
         return Configuration(elements)
-    
+
     def get_configuration_from_directory(self, directory: pathlib.Path) -> Configuration:
         """Reads all CSV files in a directory and returns a Configuration object as
         result of concatenating all configurations."""
@@ -75,7 +78,7 @@ class ConfigurationBasicReader(TextToModel):
 def convert(value: str) -> Any:
     """
     Converts a string to the most appropriate Python type.
-    
+
     Handles:
     - Boolean values like 'true', 'FALSE', etc.
     - Numeric values (int, float)

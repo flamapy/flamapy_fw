@@ -8,12 +8,12 @@ from flamapy.core.exceptions import ConfigurationNotFound
 
 
 class ConfigurationJSONReader(TextToModel):
-    """Reads a configuration from a JSON file or directory and transforms it into 
+    """Reads a configuration from a JSON file or directory and transforms it into
     a Configuration model.
 
     The JSON file should contain a dictionary where keys are element names (e.g., features)
-    and values are the corresponding values for those elements. 
-    
+    and values are the corresponding values for those elements.
+
     If the path is a directory, it will read all JSON files in that directory and concatenate
     their configurations into a single Configuration object.
     This allows for managing multiple configurations associated with variability models split in
@@ -44,7 +44,7 @@ class ConfigurationJSONReader(TextToModel):
             json_dict = json.load(file)
             elements = json_dict
         return Configuration(elements)
-    
+
     def get_configuration_from_directory(self, directory: pathlib.Path) -> Configuration:
         """Reads all JSON files in a directory and returns a Configuration object as
         result of concatenating all configurations."""

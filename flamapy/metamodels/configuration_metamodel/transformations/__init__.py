@@ -6,9 +6,11 @@ from .uvls_json_writer import UVLSJSONWriter  # pylint: disable=cyclic
 from .configuration_basic_writer import ConfigurationBasicWriter  # pylint: disable=cyclic-import
 
 
-__all__ = ['ConfigurationBasicReader',
-           'ConfigurationJSONReader',
-           'UVLSJSONReader',
-           'ConfigurationJSONWriter',
-           'UVLSJSONWriter',
-           'ConfigurationBasicWriter']
+__all__ = [
+    'ConfigurationBasicReader',
+    'ConfigurationBasicWriter',
+    'ConfigurationJSONReader',
+    'ConfigurationJSONWriter',
+    'UVLSJSONReader',
+    'UVLSJSONWriter',
+]
