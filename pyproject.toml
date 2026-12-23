@@ -21,9 +21,6 @@ dev = [
     "coverage",
 ]
 
-[project.scripts]
-flamapy = "flamapy.commands:flamapy_cli"
-
 [project.entry-points."flamapy.plugins"]
 configuration = "flamapy.metamodels.configuration_metamodel"
 configuration_sample = "flamapy.metamodels.configuration_sample_metamodel"
@@ -33,6 +30,12 @@ Homepage = "https://github.com/flamapy/core"
 
 [tool.setuptools.packages.find]
 include = ["flamapy.*"]
+
+# PEP 561: type checkers and editors use the types of these packages.
+[tool.setuptools.package-data]
+"flamapy.core" = ["py.typed"]
+"flamapy.metamodels.configuration_metamodel" = ["py.typed"]
+"flamapy.metamodels.configuration_sample_metamodel" = ["py.typed"]
 
 [tool.ruff]
 line-length = 100  # Matches max-line-length from pycodestyle
