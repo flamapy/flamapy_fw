@@ -273,8 +273,9 @@ class Plugins(UserList[Plugin]):
             return type(variability_model) is plugin.variability_model
 
         def subclass_filter(plugin: Plugin) -> bool:
-            return isinstance(variability_model, plugin.variability_model)  # type: ignore
-            # TODO: Check if this error can be ignored
+            # A plugin may have only operations or transformations, without a model of its own.
+            return (plugin.variability_model is not None
+                    and isinstance(variability_model, plugin.variability_model))  # type: ignore
 
         wanted = f"handles {type(variability_model).__name__} models"
         try:
@@ -284,7 +285,8 @@ class Plugins(UserList[Plugin]):
 
     def get_plugin_by_extension(self, extension: str) -> Plugin:
         def plugin_filter(plugin: Plugin) -> bool:
-            return extension == plugin.get_extension()
+            return (plugin.variability_model is not None
+                    and extension == plugin.get_extension())
 
         return self.__get_plugin_by_filter(plugin_filter, f"handles '{extension}' models")
 
